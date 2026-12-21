@@ -1,7 +1,7 @@
 ---
 type: task
 status: open
-assignee:
+assignee: claude-session-23
 blocked_by: [22]
 ---
 # Часть 1 «Основа»: вход, люди, Журнал, Ключи, каркас дизайна

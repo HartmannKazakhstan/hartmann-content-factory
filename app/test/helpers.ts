@@ -1,0 +1,125 @@
+// Общее для автотестов: база в памяти, заглушки Telegram и fetch, часы, которые можно двигать.
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { loadConfig, type Config } from "../src/config.ts";
+import { migrate, openDb } from "../src/db/index.ts";
+import { buildServer, createCtx } from "../src/server.ts";
+import type { Ctx } from "../src/services/context.ts";
+import { SecretStore } from "../src/services/secrets.ts";
+import { FakeTelegram, linkIn } from "../src/services/telegram.ts";
+
+export type FetchCall = { url: string; init?: RequestInit };
+
+export function makeCtx(opts: { env?: Record<string, string>; fetchReply?: (url: string) => { status: number; body: unknown } } = {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cf-test-"));
+  const config: Config = {
+    ...loadConfig({ DATABASE_PATH: ":memory:", ENV_FILE: path.join(dir, ".env"), BACKUPS_DIR: path.join(dir, "backups"), PUBLIC_URL: "https://content.test" }),
+    dataDir: dir,
+    publicDir: "/нет",
+    buildId: "test",
+  };
+  const db = openDb(":memory:");
+  migrate(db);
+  const telegram = new FakeTelegram();
+  let now = new Date("2026-12-21T09:00:00Z");
+  const fetchCalls: FetchCall[] = [];
+  const commands: string[] = [];
+  const ctx = createCtx(config, db, {
+    now: () => now,
+    telegram,
+    secrets: new SecretStore(config.envFile, path.join(config.backupsDir, "env"), opts.env ?? {}),
+    fetch: async (url, init) => {
+      fetchCalls.push({ url: String(url), init });
+      const r = opts.fetchReply?.(String(url)) ?? { status: 200, body: {} };
+      return new Response(JSON.stringify(r.body), { status: r.status, headers: { "content-type": "application/json" } });
+    },
+    runCommand: async (cmd) => {
+      commands.push(cmd);
+      return { ok: true, output: "" };
+    },
+    log: () => {},
+  });
+  return {
+    ctx,
+    config,
+    db,
+    dir,
+    telegram,
+    fetchCalls,
+    commands,
+    advance: (ms: number) => {
+      now = new Date(now.getTime() + ms);
+    },
+  };
+}
+
+export type T = ReturnType<typeof makeCtx>;
+
+/** Панель поверх контекста: запросы как из браузера, cookie запоминаются. */
+export async function makeApp(t: T) {
+  const app = await buildServer(t.config, t.db, t.ctx);
+  return app;
+}
+
+export class Browser {
+  cookies: Record<string, string> = {};
+  constructor(
+    private app: Awaited<ReturnType<typeof makeApp>>,
+    public userAgent = "Mozilla/5.0 (Windows NT 10.0) Chrome/130",
+  ) {}
+
+  async req(method: "GET" | "POST", url: string, body?: unknown) {
+    const res = await this.app.inject({
+      method,
+      url,
+      headers: {
+        "user-agent": this.userAgent,
+        cookie: Object.entries(this.cookies).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join("; "),
+        ...(method === "POST" ? { "content-type": "application/json" } : {}),
+      },
+      payload: method === "POST" ? JSON.stringify(body ?? {}) : undefined,
+    });
+    for (const c of [res.headers["set-cookie"]].flat().filter(Boolean) as string[]) {
+      const [kv] = c.split(";");
+      const [k, v] = kv!.split("=");
+      if (/Max-Age=0/.test(c)) delete this.cookies[k!];
+      else this.cookies[k!] = decodeURIComponent(v ?? "");
+    }
+    return { status: res.statusCode, json: res.json() as any };
+  }
+  get(url: string) {
+    return this.req("GET", url);
+  }
+  post(url: string, body?: unknown) {
+    return this.req("POST", url, body);
+  }
+}
+
+export const tokenFrom = (url: string) => new URL(url).searchParams.get("t")!;
+export const startPayload = (url: string) => new URL(url).searchParams.get("start")!;
+export { linkIn };
+
+export const ADMIN_TG = 5001;
+
+/** Установка: код из файла, Админ, привязка Telegram. Возвращает браузер с входом Админа. */
+export async function installAdmin(t: T, app: Awaited<ReturnType<typeof makeApp>>) {
+  const { ensureSetupCode } = await import("../src/services/setup.ts");
+  const file = ensureSetupCode(t.ctx)!;
+  const setupCode = fs.readFileSync(file, "utf8").trim();
+  const b = new Browser(app);
+  const r = await b.post("/api/setup/admin", { setupCode, displayName: "Тимур", login: "timur", password: "очень-длинный-пароль" });
+  if (r.status !== 200) throw new Error(JSON.stringify(r.json));
+  const { handleUpdate } = await import("../src/services/bot.ts");
+  await handleUpdate(t.ctx, t.telegram.makeUpdate({ id: ADMIN_TG, first_name: "Тимур" }, `/start ${startPayload(r.json.bindLink)}`));
+  await loginAdmin(t, b);
+  return b;
+}
+
+export async function loginAdmin(t: T, b: Browser, password = "очень-длинный-пароль") {
+  const r = await b.post("/api/auth/login", { login: "timur", password });
+  if (!r.json.needCode) throw new Error(JSON.stringify(r.json));
+  const code = /(\d{6})/.exec(t.telegram.lastTo(ADMIN_TG)!.text)![1];
+  const c = await b.post("/api/auth/code", { code });
+  if (c.status !== 200) throw new Error(JSON.stringify(c.json));
+}

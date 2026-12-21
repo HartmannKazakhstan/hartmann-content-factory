@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildServer } from "../src/server.ts";
+import { loadConfig } from "../src/config.ts";
 import { migrate, openDb } from "../src/db/index.ts";
 import { FakeAdapter } from "../src/platforms/adapter.ts";
 
@@ -8,7 +9,7 @@ describe("веб-служба", () => {
     const db = openDb(":memory:");
     migrate(db);
     const app = await buildServer(
-      { port: 0, host: "127.0.0.1", databasePath: ":memory:", publicDir: "/нет", buildId: "test" },
+      { ...loadConfig({ DATABASE_PATH: ":memory:", TELEGRAM_FAKE: "1", ENV_FILE: "/нет/.env" }), publicDir: "/нет", buildId: "test" },
       db,
     );
     const res = await app.inject({ method: "GET", url: "/api/health" });

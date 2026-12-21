@@ -8,19 +8,46 @@ export type Config = {
   databasePath: string;
   publicDir: string;
   buildId: string;
+  /** Файл с ключами. Экран «Ключи» дописывает его сам, перед записью делает копию. */
+  envFile: string;
+  /** Папка Резервных копий; копии `.env` перед записью ключа — в `<backupsDir>/env/`. */
+  backupsDir: string;
+  /** Папка данных (рядом с базой): здесь лежит одноразовый код установки. */
+  dataDir: string;
+  /** Адрес панели снаружи — для ссылок, которые присылает бот. */
+  publicUrl: string;
+  /** Cookie входа только по HTTPS (включается само, если адрес панели https://). */
+  cookieSecure: boolean;
+  /** Заглушка Telegram для проверки на ПК: сообщения бота видны на странице /dev/telegram. */
+  telegramFake: boolean;
+  /** Адрес Bot API: облачный или локальный telegram-bot-api (127.0.0.1:8081, тикет 16). */
+  telegramApiUrl: string;
+  /** Команда перезапуска telegram-bot-api после записи TELEGRAM_API_ID/HASH (задаётся в тикете 24). */
+  botRestartCmd: string;
 };
 
 declare const __BUILD_ID__: string | undefined;
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const here = path.dirname(fileURLToPath(import.meta.url));
+  const port = Number(env.PORT ?? 3100);
+  // По умолчанию база рядом с app/: на сервере это /opt/content-factory/data (папка из тикета 16).
+  const databasePath = env.DATABASE_PATH ?? path.resolve("..", "data", "content-factory.db");
+  const publicUrl = (env.PUBLIC_URL ?? `http://127.0.0.1:${port}`).replace(/\/+$/, "");
   return {
-    port: Number(env.PORT ?? 3100),
+    port,
     // Сервис слушает только локальный адрес; наружу его выпускает nginx (тикет 10).
     host: env.HOST ?? "127.0.0.1",
-    // По умолчанию база рядом с app/: на сервере это /opt/content-factory/data (папка из тикета 16).
-    databasePath: env.DATABASE_PATH ?? path.resolve("..", "data", "content-factory.db"),
+    databasePath,
     publicDir: env.PUBLIC_DIR ?? path.join(here, "public"),
     buildId: typeof __BUILD_ID__ === "string" ? __BUILD_ID__ : "dev",
+    envFile: env.ENV_FILE ?? path.resolve("..", ".env"),
+    backupsDir: env.BACKUPS_DIR ?? path.resolve("..", "backups"),
+    dataDir: databasePath === ":memory:" ? path.resolve("..", "data") : path.dirname(databasePath),
+    publicUrl,
+    cookieSecure: publicUrl.startsWith("https://"),
+    telegramFake: env.TELEGRAM_FAKE === "1",
+    telegramApiUrl: (env.TELEGRAM_BOT_API_URL ?? "https://api.telegram.org").replace(/\/+$/, ""),
+    botRestartCmd: env.BOT_API_RESTART_CMD ?? "",
   };
 }

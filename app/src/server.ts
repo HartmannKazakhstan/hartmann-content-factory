@@ -3,9 +3,24 @@ import Fastify, { type FastifyInstance } from "fastify";
 import fastifyStatic from "@fastify/static";
 import type { Config } from "./config.ts";
 import { schemaVersion, type Db } from "./db/index.ts";
+import { adminRoutes } from "./routes/admin.ts";
+import { authRoutes } from "./routes/auth.ts";
+import { devRoutes } from "./routes/dev.ts";
+import { installHttp } from "./routes/http.ts";
+import type { Ctx } from "./services/context.ts";
+import { createCtx } from "./services/create-ctx.ts";
+import { FakeTelegram } from "./services/telegram.ts";
 
-export async function buildServer(config: Config, db: Db): Promise<FastifyInstance> {
-  const app = Fastify({ logger: process.env.NODE_ENV === "test" ? false : { level: "info" } });
+export { createCtx };
+
+export async function buildServer(config: Config, db: Db, ctxIn?: Ctx): Promise<FastifyInstance> {
+  const app = Fastify({
+    logger: process.env.NODE_ENV === "test" ? false : { level: "info" },
+    // За nginx на этом же сервере: адрес человека берём из X-Forwarded-For.
+    trustProxy: "127.0.0.1",
+    bodyLimit: 64 * 1024,
+  });
+  const ctx = ctxIn ?? createCtx(config, db);
 
   // Проверка живости: её дергает скрипт обновления сервера после перезапуска.
   app.get("/api/health", async () => ({
@@ -13,6 +28,11 @@ export async function buildServer(config: Config, db: Db): Promise<FastifyInstan
     build: config.buildId,
     schema: schemaVersion(db),
   }));
+
+  installHttp(app, ctx);
+  authRoutes(app, ctx);
+  adminRoutes(app, ctx);
+  if (config.telegramFake && ctx.telegram instanceof FakeTelegram) devRoutes(app, ctx, ctx.telegram);
 
   // Статика панели (на сервере её позже будет отдавать nginx — тикет 24).
   if (fs.existsSync(config.publicDir)) {
