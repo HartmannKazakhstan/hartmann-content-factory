@@ -40,9 +40,10 @@
 | 15 | [Безопасность и вход в панель](docs/wayfinder/tickets/15-grilling-security-access.md) | grilling | ✅ закрыт | 10 |
 | 16 | [Подготовка сервера под сервис](docs/wayfinder/tickets/16-task-server-prep.md) | task | ✅ закрыт | 15 |
 | 17 | [Закрыть вход по паролю в SSH](docs/wayfinder/tickets/17-task-ssh-hardening.md) | task | ✅ закрыт | 16 |
+| 18 | [Формат Отчёта аналитики и его раздел в панели](docs/wayfinder/tickets/18-grilling-analytics-report.md) | grilling | ✅ закрыт | — |
 | 20 | [Загрузка больших Видео через браузер на VPS](docs/wayfinder/tickets/20-research-browser-video-upload.md) | research | ✅ закрыт | — |
 
-Итого: 17 закрыто, 1 в работе, 0 открыто.
+Итого: 18 закрыто, 1 в работе, 0 открыто.
 
 ## Секреты
 
