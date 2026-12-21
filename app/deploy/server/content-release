@@ -1,0 +1,119 @@
+#!/bin/bash
+# Обновление сервера Контент-завода (запускается от root только через content-deploy-gate).
+# Трогает только /opt/content-factory/app (сборки), копию базы в /opt/content-factory/backups
+# и службы content-web / content-worker. Дашборд mydash.asia не трогает.
+set -euo pipefail
+umask 027
+
+ROOT=/opt/content-factory
+APP=$ROOT/app
+REL=$APP/releases
+DB=$ROOT/data/content-factory.db
+BK=$ROOT/backups/pre-update
+KEEP=3
+PORT=$(grep -E '^PORT=[0-9]+$' "$ROOT/.env" 2>/dev/null | tail -n1 | cut -d= -f2 || true)
+HEALTH=http://127.0.0.1:${PORT:-3100}/api/health
+MAX_BYTES=$((200 * 1024 * 1024))
+
+exec 9>/run/content-release.lock
+flock -n 9 || { echo "Уже идёт другое обновление" >&2; exit 1; }
+
+as_content() { runuser -u content -- "$@"; }
+current() { [ -L "$APP/dist" ] && basename "$(readlink "$APP/dist")" || true; }
+releases() { ls -1 "$REL" 2>/dev/null | grep -E '^[0-9]{14}-[0-9a-f]+$' | sort || true; }
+
+switch_to() {  # атомарно переключить app/dist на сборку
+  as_content ln -sfn "releases/$1" "$APP/dist.next"
+  mv -Tf "$APP/dist.next" "$APP/dist"
+}
+
+restart() { systemctl restart content-web content-worker; }
+
+healthy() {  # ждём ответ /api/health с нужной сборкой до 30 с
+  local want=$1
+  for _ in $(seq 1 30); do
+    if body=$(curl -fsS -m 2 "$HEALTH" 2>/dev/null) && grep -q "\"build\":\"$want\"" <<<"$body"; then
+      systemctl is-active --quiet content-worker && { echo "Работает: $body"; return 0; }
+    fi
+    sleep 1
+  done
+  return 1
+}
+
+build_of() { cat "$REL/$1/BUILD_ID" 2>/dev/null | tr -d '\n'; }
+
+prune() {
+  local cur; cur=$(current)
+  releases | head -n -"$KEEP" | while read -r r; do
+    [ "$r" = "$cur" ] || rm -rf --one-file-system "${REL:?}/$r"
+  done
+  { ls -1 "$BK" 2>/dev/null || true; } | sort | head -n -"$KEEP" | while read -r b; do rm -rf --one-file-system "${BK:?}/$b"; done
+}
+
+backup_db() {  # службы уже остановлены — копия файла целостна
+  [ -f "$DB" ] || { echo "Базы ещё нет — копировать нечего"; return 0; }
+  local dst="$BK/$1"
+  as_content mkdir -p "$dst"
+  as_content cp -a "$DB" "$dst/"
+  for f in "$DB-wal" "$DB-shm"; do [ -f "$f" ] && as_content cp -a "$f" "$dst/"; done
+  echo "Копия базы: $dst"
+}
+
+cmd_status() {
+  local cur; cur=$(current)
+  echo "Текущая сборка: ${cur:-нет}"
+  echo "Сборки на сервере:"; releases | sed 's/^/  /'
+  for s in content-web content-worker; do echo "$s: $(systemctl is-active $s || true)"; done
+}
+
+cmd_deploy() {
+  local sha=$1 id prev tmp
+  id="$(date -u +%Y%m%d%H%M%S)-$sha"
+  prev=$(current)
+  as_content mkdir -p "$REL"
+  tmp="$REL/.incoming-$id"
+  as_content mkdir "$tmp"
+  trap 'rm -rf --one-file-system "$tmp"' EXIT
+  # Архив распаковывает пользователь content: он не может писать вне /opt/content-factory.
+  head -c "$MAX_BYTES" | as_content tar -xz -C "$tmp" --no-same-owner --no-same-permissions
+  for f in web.js worker.js BUILD_ID public/index.html; do
+    [ -f "$tmp/$f" ] || { echo "В архиве нет $f — отмена, сервер не тронут" >&2; exit 1; }
+  done
+  [ "$(cat "$tmp/BUILD_ID" | tr -d '\n')" = "$sha" ] || { echo "BUILD_ID не совпадает с $sha" >&2; exit 1; }
+  mv -T "$tmp" "$REL/$id"
+  trap - EXIT
+
+  systemctl stop content-web content-worker
+  backup_db "$id"
+  switch_to "$id"
+  restart
+  if healthy "$sha"; then
+    echo "Выкачено: $id (было: ${prev:-нет})"
+    prune
+  else
+    echo "Новая сборка не ответила — возвращаю прежнюю" >&2
+    journalctl -u content-web -u content-worker -n 30 --no-pager >&2 || true
+    if [ -n "$prev" ]; then switch_to "$prev"; restart; healthy "$(build_of "$prev")" || true; fi
+    [ "$(current)" = "$id" ] || rm -rf --one-file-system "${REL:?}/$id"  # неудачную сборку не храним
+    exit 1
+  fi
+}
+
+cmd_rollback() {
+  local cur prev
+  cur=$(current)
+  [ -n "$cur" ] || { echo "Нет текущей сборки" >&2; exit 1; }
+  prev=$(releases | grep -B1 -x "$cur" | head -n 1)
+  [ -n "$prev" ] && [ "$prev" != "$cur" ] || { echo "Более ранней сборки нет" >&2; exit 1; }
+  switch_to "$prev"
+  restart
+  healthy "$(build_of "$prev")" || { echo "Прежняя сборка не ответила" >&2; exit 1; }
+  echo "Откат: $cur → $prev"
+}
+
+case "${1:-}" in
+  deploy) [[ "${2:-}" =~ ^[0-9a-f]{7,40}$ ]] || exit 2; cmd_deploy "$2" ;;
+  rollback) cmd_rollback ;;
+  status) cmd_status ;;
+  *) echo "deploy <sha> | rollback | status" >&2; exit 2 ;;
+esac

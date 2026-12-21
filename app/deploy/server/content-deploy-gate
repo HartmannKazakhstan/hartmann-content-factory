@@ -1,0 +1,23 @@
+#!/bin/sh
+# Единственная команда, которую может выполнить ключ обновлений (forced command в authorized_keys
+# пользователя content-deploy). Оболочки нет: любая другая команда отклоняется.
+# Разрешено:  deploy <git-sha>  (архив сборки на stdin) | rollback | status
+set -eu
+set -f  # без подстановки * и ?
+# shellcheck disable=SC2086
+set -- ${SSH_ORIGINAL_COMMAND:-}
+
+deny() { echo "Отклонено. Разрешено: deploy <sha> | rollback | status" >&2; exit 2; }
+
+case "${1:-}" in
+  deploy)
+    [ "$#" -eq 2 ] || deny
+    printf '%s' "$2" | grep -Eqx '[0-9a-f]{7,40}' || deny
+    exec sudo -n /usr/local/sbin/content-release deploy "$2"
+    ;;
+  rollback|status)
+    [ "$#" -eq 1 ] || deny
+    exec sudo -n /usr/local/sbin/content-release "$1"
+    ;;
+  *) deny ;;
+esac

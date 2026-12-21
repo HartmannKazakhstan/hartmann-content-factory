@@ -1,0 +1,2 @@
+# /etc/sudoers.d/content-deploy — ключ обновлений может запустить только скрипт обновления.
+content-deploy ALL=(root) NOPASSWD: /usr/local/sbin/content-release

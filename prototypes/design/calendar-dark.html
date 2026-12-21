@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Контент-завод — Календарь (тёмный)</title>
+<style>
+:root{
+  --bg:#0a0a0a; --panel:#141414; --panel2:#1a1a1a; --line:#262626; --line2:#333;
+  --txt:#ededed; --dim:#8a8a8a; --dim2:#5a5a5a;
+  --lime:#d4f53c; --orange:#ff7a1a; --orange2:#ffa24d; --red:#ff4d4d; --blue:#5aa9ff;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--txt);font:13px/1.45 "Segoe UI",Inter,system-ui,sans-serif;display:flex;min-height:100vh}
+.num{font-family:"Bahnschrift","DIN Alternate","Segoe UI",sans-serif;font-variant-numeric:tabular-nums;letter-spacing:.5px}
+button{font:inherit;cursor:pointer}
+
+nav{width:64px;background:#0f0f0f;border-right:1px solid var(--line);display:flex;flex-direction:column;align-items:center;padding:18px 0;gap:6px;position:sticky;top:0;height:100vh;flex:none}
+.logo{width:34px;height:34px;border:2px solid var(--lime);display:grid;place-items:center;font-weight:700;color:var(--lime);font-size:13px;margin-bottom:18px}
+nav a{width:44px;height:44px;display:grid;place-items:center;color:var(--dim2);border-radius:8px;position:relative}
+nav a svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:1.7}
+nav a.on{color:var(--lime);background:#1a1c10}
+nav a.on::before{content:"";position:absolute;left:-10px;top:10px;bottom:10px;width:3px;background:var(--lime)}
+nav a .b{position:absolute;top:6px;right:6px;background:var(--orange);color:#000;font-size:9px;font-weight:700;border-radius:8px;padding:0 4px}
+
+main{flex:1;padding:32px 40px;display:flex;flex-direction:column;gap:24px;min-width:0;max-width:1440px}
+header{display:flex;align-items:flex-end;gap:10px}
+h1{font-size:22px;font-weight:600;letter-spacing:.2px}
+.sub{color:var(--dim);font-size:12.5px;margin-top:6px}
+.sp{flex:1}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:24px;box-shadow:0 10px 30px rgba(0,0,0,.45)}
+.lbl{display:flex;align-items:center;gap:8px;font-size:10.5px;letter-spacing:1.4px;text-transform:uppercase;color:var(--dim)}
+.lbl i{width:7px;height:7px;background:var(--lime);display:inline-block;border-radius:1px}
+
+.btn{height:36px;display:inline-flex;align-items:center;gap:7px;padding:0 14px;border-radius:8px;border:none;background:#1f1f1f;color:#cfcfcf;font-size:12.5px;font-weight:500;transition:background .15s,color .15s,filter .15s;white-space:nowrap}
+.btn:hover{background:#292929;color:#fff}
+.btn svg{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:2.2}
+.btn.ic{width:36px;padding:0;justify-content:center}
+.btn.p{background:linear-gradient(135deg,#e8ff6a 0%,#c4ef2e 55%,#93d41f 100%);color:#121400;font-weight:600;padding:0 16px;box-shadow:0 4px 14px rgba(180,230,40,.18),inset 0 1px 0 rgba(255,255,255,.35)}
+.week{font-size:15px;font-weight:600;margin:0 8px}
+
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:24px}
+.st small{display:block;font-size:10.5px;letter-spacing:1.2px;text-transform:uppercase;color:var(--dim)}
+.st b{display:block;font-size:26px;font-weight:600;margin-top:8px}
+.st span{font-size:11.5px;color:var(--dim)}
+
+.cal{display:grid;grid-template-columns:132px repeat(7,minmax(0,1fr));border:1px solid #222;border-radius:10px;overflow:hidden;margin-top:20px}
+.hd{background:#111;padding:12px 12px;border-bottom:1px solid #222;border-left:1px solid #1d1d1d}
+.hd small{display:block;font-size:10.5px;letter-spacing:1.2px;text-transform:uppercase;color:var(--dim)}
+.hd b{font-size:15px;font-weight:600}
+.hd.today{background:#161a0c}
+.hd.today small{color:var(--lime)}
+.hd.corner{border-left:none}
+.pf{padding:14px 12px;border-bottom:1px solid #1d1d1d;display:flex;align-items:center;gap:10px;background:#111}
+.pf .ico{width:28px;height:28px;border-radius:7px;background:#222;display:grid;place-items:center;font-size:10.5px;font-weight:700;color:#cfcfcf;flex:none}
+.pf b{font-size:12.5px;font-weight:600;display:block}
+.pf span{font-size:11px;color:var(--dim2)}
+.cell{padding:8px;border-bottom:1px solid #1d1d1d;border-left:1px solid #1d1d1d;display:flex;flex-direction:column;gap:6px;min-height:96px}
+.cell.today{background:#12140c}
+.cell.past{background:repeating-linear-gradient(135deg,#121212 0 6px,#141414 6px 12px)}
+.slot{border:1px dashed #2e2e2e;border-radius:7px;height:30px;display:flex;align-items:center;padding:0 8px;color:var(--dim2);font-size:11.5px;gap:6px;transition:border-color .15s,background .15s}
+.slot.over{border-color:var(--lime);background:rgba(212,245,60,.06);color:var(--lime)}
+.pub{border-radius:7px;padding:7px 9px;font-size:11.5px;line-height:1.35;cursor:grab;position:relative;border:1px solid transparent}
+.pub:active{cursor:grabbing}
+.pub .tm{font-weight:600;font-size:11px;display:flex;justify-content:space-between}
+.pub .tt{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#d8d8d8}
+.pub.wt{background:rgba(255,122,26,.1);border-color:rgba(255,122,26,.25)} .pub.wt .tm{color:var(--orange2)}
+.pub.pl{background:rgba(212,245,60,.07);border-color:rgba(212,245,60,.22)} .pub.pl .tm{color:var(--lime)}
+.pub.ok{background:#1a1a1a;border-color:#262626;cursor:default} .pub.ok .tm{color:var(--dim)} .pub.ok .tt{color:var(--dim)}
+.pub.er{background:rgba(255,77,77,.1);border-color:rgba(255,77,77,.3);cursor:default} .pub.er .tm{color:#ff7b7b}
+.pub.drag{opacity:.4}
+.legend{display:flex;gap:20px;color:var(--dim);font-size:11.5px;margin-top:16px}
+.legend span{display:flex;align-items:center;gap:7px}
+.legend i{width:12px;height:12px;border-radius:3px;display:inline-block}
+.toast{position:fixed;bottom:28px;left:50%;transform:translateX(-50%) translateY(20px);background:#1f1f1f;border:1px solid #333;color:#eee;padding:12px 18px;border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,.6);opacity:0;transition:all .25s;display:flex;gap:10px;align-items:center}
+.toast.on{opacity:1;transform:translateX(-50%)}
+.toast b{color:var(--lime);font-weight:500}
+/* narrow */
+@media (max-width:900px){main{padding:20px 16px;gap:16px}header{flex-wrap:wrap;row-gap:12px}.card{padding:16px}table{display:block;overflow-x:auto;white-space:nowrap}th,td{padding-right:18px}.stats{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:16px}.cal{grid-template-columns:110px repeat(7,130px);overflow-x:auto}.legend{flex-wrap:wrap;row-gap:8px}.legend span{white-space:nowrap}}
+</style>
+</head>
+<body>
+<nav>
+  <div class="logo">HK</div>
+  <a title="Видео" href="panel-dark.html"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="5" height="16"/><rect x="10" y="4" width="5" height="10"/><rect x="17" y="4" width="4" height="13"/></svg></a>
+  <a title="Одобрение" href="approval-dark.html"><svg viewBox="0 0 24 24"><path d="M4 12l5 5L20 6"/></svg><span class="b">3</span></a>
+  <a class="on" title="Календарь"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16"/><path d="M3 10h18M8 3v4M16 3v4"/></svg></a>
+  <a title="Отчёты"><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg></a>
+  <a title="Подборки"><svg viewBox="0 0 24 24"><path d="M9 18h6M10 21h4M12 3a6 6 0 00-4 10.5c.7.7 1 1.5 1 2.5h6c0-1 .3-1.8 1-2.5A6 6 0 0012 3z"/></svg></a>
+  <a title="Уведомления"><svg viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 1112 0v5l2 2H4zM10 21h4"/></svg><span class="b">2</span></a>
+  <a title="Настройки"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/></svg></a>
+</nav>
+
+<main>
+  <header>
+    <div><h1>Календарь выхода</h1><div class="sub">Перетащите Публикацию в свободный Слот, чтобы перенести её</div></div>
+    <div class="sp"></div>
+    <button class="btn ic" aria-label="Прошлая неделя"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button>
+    <span class="week num">21 – 27 декабря</span>
+    <button class="btn ic" aria-label="Следующая неделя"><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
+    <button class="btn">Сегодня</button>
+  </header>
+
+  <section class="card stats">
+    <div class="st"><small>Запланировано</small><b class="num" style="color:var(--lime)">9</b><span>на этой неделе</span></div>
+    <div class="st"><small>Ждут Одобрения</small><b class="num" style="color:var(--orange2)">4</b><span>займут Слот после «Одобрить»</span></div>
+    <div class="st"><small>Свободные Слоты</small><b class="num">29</b><span>из 42 на неделе</span></div>
+    <div class="st"><small>Вышло</small><b class="num">4</b><span>сегодня</span></div>
+  </section>
+
+  <section class="card">
+    <div class="lbl"><i></i>Неделя по Площадкам</div>
+    <div class="cal" id="cal"></div>
+    <div class="legend">
+      <span><i style="background:rgba(212,245,60,.25);border:1px solid rgba(212,245,60,.5)"></i>Запланирована</span>
+      <span><i style="background:rgba(255,122,26,.2);border:1px solid rgba(255,122,26,.5)"></i>Ждёт Одобрения</span>
+      <span><i style="background:#1a1a1a;border:1px solid #333"></i>Вышла</span>
+      <span><i style="background:rgba(255,77,77,.2);border:1px solid rgba(255,77,77,.5)"></i>Ошибка</span>
+      <span><i style="border:1px dashed #444"></i>Свободный Слот</span>
+    </div>
+  </section>
+</main>
+<div class="toast" id="toast"></div>
+
+<script>
+const days=[['Пн',21],['Вт',22],['Ср',23],['Чт',24],['Пт',25],['Сб',26],['Вс',27]];
+const plats=[['YT','YouTube',['18:00']],['IG','Instagram',['12:00','19:00']],['TT','TikTok',['13:00','20:00']],['TG','Telegram',['10:00','18:00']],['FB','Facebook',['19:00']],['TH','Threads',['12:00','19:00']]];
+const pubs={
+ 'YT-0-18:00':['ok','Launch X431'],
+ 'IG-0-12:00':['ok','Launch X431'],
+ 'TG-0-10:00':['ok','Launch X431'],
+ 'FB-0-19:00':['er','Launch X431'],
+ 'TT-0-20:00':['pl','Launch X431'],
+ 'IG-1-19:00':['pl','Стенд развал-схождения'],
+ 'YT-2-18:00':['pl','Замена масла в DSG7'],
+ 'IG-2-19:00':['wt','Прошивка ЭБУ через OBD'],
+ 'YT-3-18:00':['wt','Прошивка ЭБУ через OBD'],
+ 'TG-2-18:00':['wt','Прошивка ЭБУ через OBD'],
+ 'FB-2-19:00':['wt','Прошивка ЭБУ через OBD'],
+ 'TT-1-13:00':['pl','Тест OBD-адаптера'],
+ 'TH-1-12:00':['pl','Тест OBD-адаптера'],
+ 'TG-1-10:00':['pl','Тест OBD-адаптера'],
+ 'IG-3-12:00':['pl','Тест OBD-адаптера'],
+ 'TT-4-20:00':['pl','Чип-тюнинг Camry 70'],
+ 'YT-4-18:00':['pl','Чип-тюнинг Camry 70'],
+};
+const cal=document.getElementById('cal');
+function draw(){
+ let h='<div class="hd corner"><small>Площадка</small></div>';
+ days.forEach(([d,n],i)=>h+=`<div class="hd ${i===0?'today':''}"><small>${i===0?'Сегодня · ':''}${d}</small><b class="num">${n}.12</b></div>`);
+ plats.forEach(([k,name,slots])=>{
+  h+=`<div class="pf"><span class="ico">${k}</span><div><b>${name}</b><span class="num">${slots.join(' · ')}</span></div></div>`;
+  days.forEach((_,i)=>{
+   h+=`<div class="cell ${i===0?'today':''}">`;
+   slots.forEach(t=>{
+    const id=`${k}-${i}-${t}`,p=pubs[id];
+    if(p){const lbl={ok:'вышла',er:'ошибка',pl:'',wt:'ждёт'}[p[0]];
+     h+=`<div class="pub ${p[0]}" ${p[0]==='pl'||p[0]==='wt'?`draggable="true"`:''} data-id="${id}"><div class="tm num"><span>${t}</span><span>${lbl}</span></div><div class="tt">${p[1]}</div></div>`;}
+    else h+=`<div class="slot" data-id="${id}"><span class="num">${t}</span>свободно</div>`;
+   });
+   h+='</div>';
+  });
+ });
+ cal.innerHTML=h;
+ cal.querySelectorAll('.pub[draggable]').forEach(el=>{
+  el.ondragstart=e=>{e.dataTransfer.setData('text',el.dataset.id);el.classList.add('drag')};
+  el.ondragend=()=>el.classList.remove('drag');
+ });
+ cal.querySelectorAll('.slot').forEach(el=>{
+  el.ondragover=e=>{const from=document.querySelector('.pub.drag');if(from&&from.dataset.id.split('-')[0]===el.dataset.id.split('-')[0]){e.preventDefault();el.classList.add('over')}};
+  el.ondragleave=()=>el.classList.remove('over');
+  el.ondrop=e=>{e.preventDefault();const from=e.dataTransfer.getData('text'),to=el.dataset.id;pubs[to]=pubs[from];delete pubs[from];draw();
+   const [,d,t]=to.split('-');toast(`Перенесено на <b>${days[d][0]} ${days[d][1]}.12 · ${t}</b> — записано в Журнал действий`)};
+ });
+}
+function toast(m){const t=document.getElementById('toast');t.innerHTML=m;t.classList.add('on');clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove('on'),2600)}
+draw();
+</script>
+</body>
+</html>

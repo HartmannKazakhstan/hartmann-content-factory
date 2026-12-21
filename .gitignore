@@ -47,3 +47,8 @@ desktop.ini
 .vscode/
 .idea/
 .claude/settings.local.json
+
+# Локальная база сервиса (app/ кладёт её в ../data)
+/data/
+*.db-wal
+*.db-shm

@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Контент-завод — Подборки (тёмный)</title>
+<style>
+:root{
+  --bg:#0a0a0a; --panel:#141414; --panel2:#1a1a1a; --line:#262626; --line2:#333;
+  --txt:#ededed; --dim:#8a8a8a; --dim2:#5a5a5a;
+  --lime:#d4f53c; --orange:#ff7a1a; --orange2:#ffa24d; --red:#ff4d4d; --blue:#5aa9ff;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--txt);font:13px/1.45 "Segoe UI",Inter,system-ui,sans-serif;display:flex;min-height:100vh}
+.num{font-family:"Bahnschrift","DIN Alternate","Segoe UI",sans-serif;font-variant-numeric:tabular-nums;letter-spacing:.5px}
+button{font:inherit;cursor:pointer}
+a{color:inherit;text-decoration:none}
+
+nav{width:64px;background:#0f0f0f;border-right:1px solid var(--line);display:flex;flex-direction:column;align-items:center;padding:18px 0;gap:6px;position:sticky;top:0;height:100vh;flex:none}
+.logo{width:34px;height:34px;border:2px solid var(--lime);display:grid;place-items:center;font-weight:700;color:var(--lime);font-size:13px;margin-bottom:18px}
+nav a{width:44px;height:44px;display:grid;place-items:center;color:var(--dim2);border-radius:8px;position:relative}
+nav a svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:1.7}
+nav a.on{color:var(--lime);background:#1a1c10}
+nav a.on::before{content:"";position:absolute;left:-10px;top:10px;bottom:10px;width:3px;background:var(--lime)}
+nav a .b{position:absolute;top:6px;right:6px;background:var(--orange);color:#000;font-size:9px;font-weight:700;border-radius:8px;padding:0 4px}
+
+main{flex:1;padding:32px 40px;display:flex;flex-direction:column;gap:24px;min-width:0;max-width:1440px}
+header{display:flex;align-items:flex-end;gap:10px}
+h1{font-size:22px;font-weight:600;letter-spacing:.2px}
+h2{font-size:16px;font-weight:600}
+.sub{color:var(--dim);font-size:12.5px;margin-top:6px}
+.sp{flex:1}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:24px;box-shadow:0 10px 30px rgba(0,0,0,.45)}
+.lbl{display:flex;align-items:center;gap:8px;font-size:10.5px;letter-spacing:1.4px;text-transform:uppercase;color:var(--dim)}
+.lbl i{width:7px;height:7px;background:var(--lime);display:inline-block;border-radius:1px}
+.lbl i.o{background:var(--orange)}
+
+.btn{height:36px;display:inline-flex;align-items:center;gap:7px;padding:0 14px;border-radius:8px;border:none;background:#1f1f1f;color:#cfcfcf;font-size:12.5px;font-weight:500;transition:background .15s,color .15s,filter .15s;white-space:nowrap}
+.btn:hover{background:#292929;color:#fff}
+.btn svg{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:2.2}
+.btn.p{background:linear-gradient(135deg,#e8ff6a 0%,#c4ef2e 55%,#93d41f 100%);color:#121400;font-weight:600;padding:0 16px;box-shadow:0 4px 14px rgba(180,230,40,.18),inset 0 1px 0 rgba(255,255,255,.35)}
+.btn.p:hover{filter:brightness(1.07)}
+.btn.ai{background:rgba(212,245,60,.07);color:var(--lime)}
+.btn.ai:hover{background:rgba(212,245,60,.13)}
+.btn.sm{height:32px;padding:0 12px;font-size:12px}
+.seg{display:inline-flex;background:#0f0f0f;border:1px solid #222;border-radius:10px;padding:3px;gap:2px}
+.seg button{background:transparent;border:none;color:var(--dim);height:30px;padding:0 16px;border-radius:7px;font-weight:500;font-size:12.5px}
+.seg button:hover{color:#fff}
+.seg button.on{background:#262626;color:var(--lime)}
+
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:24px}
+.st small{display:block;font-size:10.5px;letter-spacing:1.2px;text-transform:uppercase;color:var(--dim)}
+.st b{display:block;font-size:26px;font-weight:600;margin-top:8px}
+.st span{font-size:11.5px;color:var(--dim)}
+.meter{height:6px;background:#222;border-radius:3px;margin-top:10px;overflow:hidden}
+.meter span{display:block;height:100%;background:linear-gradient(90deg,#93d41f,var(--lime));border-radius:3px}
+
+/* ideas */
+.ideas{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px}
+.idea{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:22px;display:flex;flex-direction:column;gap:14px;box-shadow:0 10px 30px rgba(0,0,0,.45)}
+.idea.work{border-color:#4a3418}
+.ih{display:flex;align-items:flex-start;gap:10px}
+.ih .n{width:28px;height:28px;border-radius:8px;background:linear-gradient(135deg,#e8ff6a,#a8e02a);color:#111;font-weight:700;display:grid;place-items:center;flex:none}
+.ih b{font-size:14.5px;font-weight:600;line-height:1.35}
+.hook{background:#171a10;border:1px solid #3e4717;border-radius:8px;padding:10px 12px;color:#dfe9b8;line-height:1.5}
+.hook small,.shot small{display:block;font-size:10.5px;letter-spacing:1.2px;text-transform:uppercase;color:var(--lime);margin-bottom:4px}
+.shot small{color:var(--dim)}
+.shot ol{padding-left:18px;color:#d0d0d0;line-height:1.6}
+.meta{display:flex;flex-wrap:wrap;gap:6px}
+.tag{font-size:11px;padding:3px 8px;border-radius:6px;background:#222;color:var(--dim)}
+.status{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border-radius:7px;font-size:12px;font-weight:500;border:none}
+.status::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.s-new{background:rgba(212,245,60,.1);color:var(--lime)}
+.s-work{background:rgba(255,122,26,.12);color:var(--orange2)}
+.s-done{background:rgba(90,169,255,.12);color:var(--blue)}
+.s-no{background:#222;color:var(--dim)}
+.ia{display:flex;gap:8px;align-items:center;margin-top:auto;padding-top:14px;border-top:1px solid #1f1f1f}
+
+/* topics */
+.topic{margin-top:24px}
+.topic:first-of-type{margin-top:16px}
+.th3{display:flex;align-items:center;gap:10px;margin-bottom:12px}
+.th3 b{font-size:14px;font-weight:600}
+.th3 span{color:var(--dim2);font-size:12px}
+.vids{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.vid{display:grid;grid-template-columns:84px minmax(0,1fr);gap:14px;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:12px}
+.cov{aspect-ratio:9/16;border-radius:7px;background:linear-gradient(160deg,#2e2e2e,#151515);position:relative}
+.cov .pl{position:absolute;top:6px;left:6px;font-size:9.5px;font-weight:700;padding:2px 5px;border-radius:4px;background:#000b;color:#fff}
+.vid b{display:block;font-size:12.5px;font-weight:600;line-height:1.35}
+.vid .au{color:var(--dim);font-size:11.5px;margin-top:3px}
+.vid .nums{display:flex;gap:12px;margin-top:8px;font-size:12px;white-space:nowrap}
+.vid .nums em{font-style:normal;color:var(--orange2)}
+.vid ul{margin-top:8px;padding-left:14px;color:#c8c8c8;font-size:12px;line-height:1.5}
+.vid .lk{display:flex;gap:12px;white-space:nowrap;margin-top:8px;font-size:11.5px;color:var(--dim)}
+.vid .lk a:hover{color:var(--lime)}
+.none{color:var(--dim2);font-size:12.5px;padding:14px 16px;border:1px dashed #2a2a2a;border-radius:10px}
+.warn{display:flex;gap:10px;align-items:center;background:#1c1712;border:1px solid #4a3418;border-radius:10px;padding:12px 16px;color:#e6d3bd}
+.warn svg{width:16px;height:16px;stroke:var(--orange2);fill:none;stroke-width:2;flex:none}
+
+.arch{display:flex;flex-direction:column}
+.ar{display:flex;align-items:center;gap:12px;padding:12px 0;border-top:1px solid #1f1f1f;cursor:pointer}
+.ar:first-child{border-top:none}
+.ar:hover b{color:var(--lime)}
+.ar b{font-weight:500;flex:1}
+.ar span{color:var(--dim);font-size:12px}
+.g2{display:grid;grid-template-columns:minmax(0,1fr);gap:24px}
+/* narrow */
+@media (max-width:900px){main{padding:20px 16px;gap:16px}header{flex-wrap:wrap;row-gap:12px}.card{padding:16px}table{display:block;overflow-x:auto;white-space:nowrap}th,td{padding-right:18px}.stats{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:16px}.ideas,.vids{grid-template-columns:minmax(0,1fr)}}
+</style>
+</head>
+<body>
+<nav>
+  <div class="logo">HK</div>
+  <a title="Видео" href="panel-dark.html"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="5" height="16"/><rect x="10" y="4" width="5" height="10"/><rect x="17" y="4" width="4" height="13"/></svg></a>
+  <a title="Одобрение" href="approval-dark.html"><svg viewBox="0 0 24 24"><path d="M4 12l5 5L20 6"/></svg><span class="b">3</span></a>
+  <a title="Календарь" href="calendar-dark.html"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16"/><path d="M3 10h18M8 3v4M16 3v4"/></svg></a>
+  <a title="Отчёты" href="reports-dark.html"><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg></a>
+  <a class="on" title="Подборки"><svg viewBox="0 0 24 24"><path d="M9 18h6M10 21h4M12 3a6 6 0 00-4 10.5c.7.7 1 1.5 1 2.5h6c0-1 .3-1.8 1-2.5A6 6 0 0012 3z"/></svg></a>
+  <a title="Уведомления"><svg viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 1112 0v5l2 2H4zM10 21h4"/></svg><span class="b">2</span></a>
+  <a title="Настройки" href="settings-dark.html"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/></svg></a>
+</nav>
+
+<main>
+  <header>
+    <div><h1>Подборка идей · 19 – 21 декабря</h1><div class="sub">Выпуск от 21.12 в 10:00 · следующий 24.12</div></div>
+    <div class="sp"></div>
+    <div class="seg"><button class="on">Выпуск</button><button>Архив</button><button>Все идеи</button></div>
+    <button class="btn"><svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 10-2.3 5.7M20 5v6h-6"/></svg>Собрать сейчас</button>
+  </header>
+
+  <section class="card stats">
+    <div class="st"><small>Найдено роликов</small><b class="num">540</b><span>TikTok 300 · Instagram 240</span></div>
+    <div class="st"><small>Выстрелило</small><b class="num" style="color:var(--orange2)">8</b><span>от 10 000 просмотров за 7 дней</span></div>
+    <div class="st"><small>Идей для нас</small><b class="num" style="color:var(--lime)">3</b><span>под TikTok и Reels</span></div>
+    <div class="st"><small>Кредит Apify</small><b class="num">$3,10</b><span>из $5 на месяц</span><div class="meter"><span style="width:62%"></span></div></div>
+  </section>
+
+  <div class="warn"><svg viewBox="0 0 24 24"><path d="M12 9v4M12 17h.01M10.3 3.9L2 18a2 2 0 001.7 3h16.6a2 2 0 001.7-3L13.7 3.9a2 2 0 00-3.4 0z"/></svg>Instagram собран не полностью: актор вернул 240 из 300 роликов. TikTok в порядке.</div>
+
+  <div style="display:flex;align-items:center"><div class="lbl"><i></i>🎬 Идеи для нас</div><span class="sp"></span><button class="btn ai sm"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Ещё идеи</button></div>
+  <section class="ideas">
+    <div class="idea">
+      <div class="ih"><span class="n num">1</span><b>Замер до/после на диностенде за 30 секунд</b></div>
+      <div class="hook"><small>Зацепка · первые 3 секунды</small>Стрелка мощности: «было 181 л.с.» → резкий скачок → «стало 214».</div>
+      <div class="shot"><small>Что снимать</small><ol><li>Авто заезжает на стенд, крупно колёса</li><li>Ноутбук: прошивка Stage 1, 10 с ускоренно</li><li>Второй замер, график рядом с первым</li></ol></div>
+      <div class="meta"><span class="tag">≈ 30 с</span><span class="tag">TikTok · Reels</span><span class="tag">по 2 роликам</span></div>
+      <div class="ia"><button class="status s-new">Новая</button><span class="sp"></span><button class="btn sm"><svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V4H4v12h4"/></svg>Скопировать</button></div>
+    </div>
+    <div class="idea work">
+      <div class="ih"><span class="n num">2</span><b>Сканер против «гадалки»: найди неисправность</b></div>
+      <div class="hook"><small>Зацепка · первые 3 секунды</small>«Мастер сказал — меняй катушки. Сканер сказал другое».</div>
+      <div class="shot"><small>Что снимать</small><ol><li>Клиент с чеком «замена катушек»</li><li>Подключение Launch X431, код P0300</li><li>Реальная причина — форсунка, итог в тенге</li></ol></div>
+      <div class="meta"><span class="tag">≈ 45 с</span><span class="tag">TikTok · Reels</span><span class="tag">по 3 роликам</span></div>
+      <div class="ia"><button class="status s-work">В работе</button><span class="sp"></span><button class="btn sm"><svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V4H4v12h4"/></svg>Скопировать</button></div>
+    </div>
+    <div class="idea">
+      <div class="ih"><span class="n num">3</span><b>Сколько стоит открыть пост диагностики</b></div>
+      <div class="hook"><small>Зацепка · первые 3 секунды</small>Сумма на экране крупно: «3,2 млн ₸ — и это без аренды».</div>
+      <div class="shot"><small>Что снимать</small><ol><li>Пустой бокс → оборудование по одному</li><li>Ценник над каждой позицией</li><li>Окупаемость: сколько машин в день нужно</li></ol></div>
+      <div class="meta"><span class="tag">≈ 55 с</span><span class="tag">Reels</span><span class="tag">по 2 роликам</span></div>
+      <div class="ia"><button class="status s-new">Новая</button><span class="sp"></span><button class="btn sm"><svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V4H4v12h4"/></svg>Скопировать</button></div>
+    </div>
+  </section>
+
+  <div class="g2">
+    <section class="card">
+      <div class="lbl"><i class="o"></i>🔥 Выстрелило · по Темам</div>
+
+      <div class="topic"><div class="th3"><b>Чип-тюнинг</b><span>3 ролика</span></div>
+        <div class="vids">
+          <div class="vid"><div class="cov"><span class="pl">TT</span></div><div><b>Stage 1 на Camry за 15 минут</b><div class="au">@tuning.almaty · 18.12</div><div class="nums num"><span>240 тыс 👁</span><em>80 тыс/сут</em></div><ul><li>Цифра в первом кадре</li><li>Звук выхлопа до/после</li></ul><div class="lk"><a href="#">Открыть ↗</a><a href="#">Расшифровка</a></div></div></div>
+          <div class="vid"><div class="cov"><span class="pl">IG</span></div><div><b>Что даёт прошивка на самом деле</b><div class="au">@ecu.master · 16.12</div><div class="nums num"><span>95 тыс 👁</span><em>19 тыс/сут</em></div><ul><li>Спор в комментариях</li><li>Честные минусы</li></ul><div class="lk"><a href="#">Открыть ↗</a><a href="#">Расшифровка</a></div></div></div>
+          <div class="vid"><div class="cov"><span class="pl">TT</span></div><div><b>ECU tuning fails compilation</b><div class="au">@revtech · 15.12</div><div class="nums num"><span>410 тыс 👁</span><em>68 тыс/сут</em></div><ul><li>Юмор и провалы</li><li>Быстрый монтаж</li></ul><div class="lk"><a href="#">Открыть ↗</a><a href="#">Расшифровка</a></div></div></div>
+        </div>
+      </div>
+
+      <div class="topic"><div class="th3"><b>Диагностика авто</b><span>2 ролика</span></div>
+        <div class="vids">
+          <div class="vid"><div class="cov"><span class="pl">IG</span></div><div><b>Ошибка P0300: 3 причины</b><div class="au">@avto.doc.kz · 19.12</div><div class="nums num"><span>61 тыс 👁</span><em>30 тыс/сут</em></div><ul><li>Список «3 причины»</li><li>Экран сканера крупно</li></ul><div class="lk"><a href="#">Открыть ↗</a><a href="#">Расшифровка</a></div></div></div>
+          <div class="vid"><div class="cov"><span class="pl">TT</span></div><div><b>Диагностика за 1 000 ₸ vs 10 000 ₸</b><div class="au">@garage.ast · 17.12</div><div class="nums num"><span>38 тыс 👁</span><em>9 тыс/сут</em></div><ul><li>Сравнение цен</li><li>Местный язык</li></ul><div class="lk"><a href="#">Открыть ↗</a><a href="#">Расшифровка</a></div></div></div>
+        </div>
+      </div>
+
+      <div class="topic"><div class="th3"><b>Автосервис как бизнес</b></div><div class="none">Свежих хитов нет — ни один ролик не прошёл порог 10 000 просмотров.</div></div>
+    </section>
+
+    <section class="card">
+      <div class="lbl"><i></i>Архив выпусков</div>
+      <div class="arch" style="margin-top:12px">
+        <div class="ar"><b class="num">19 – 21.12</b><span>8 роликов · 3 идеи</span></div>
+        <div class="ar"><b class="num">16 – 18.12</b><span>10 роликов · 6 идей</span></div>
+        <div class="ar"><b class="num">13 – 15.12</b><span>7 роликов · 3 идеи</span></div>
+        <div class="ar"><b class="num">10 – 12.12</b><span>9 роликов · 3 идеи</span></div>
+        <div class="ar"><b class="num">07 – 09.12</b><span>6 роликов · 3 идеи</span></div>
+      </div>
+    </section>
+  </div>
+</main>
+<script>
+const S=[['s-new','Новая'],['s-work','В работе'],['s-done','Снято'],['s-no','Не подходит']];
+document.querySelectorAll('.status').forEach(b=>b.onclick=()=>{let i=S.findIndex(s=>b.classList.contains(s[0]));b.classList.remove(S[i][0]);i=(i+1)%4;b.classList.add(S[i][0]);b.textContent=S[i][1];b.closest('.idea').classList.toggle('work',i===1)});
+document.querySelectorAll('.seg').forEach(sg=>sg.addEventListener('click',e=>{if(e.target.tagName!=='BUTTON')return;sg.querySelectorAll('button').forEach(b=>b.classList.remove('on'));e.target.classList.add('on')}));
+</script>
+</body>
+</html>

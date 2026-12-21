@@ -1,0 +1,76 @@
+# Обновление сервера — только вручную: Actions → «Обновление сервера» → Run workflow
+# (или: gh workflow run deploy.yml -f action=deploy). Сборка идёт здесь, на машине GitHub;
+# на сервер уходит готовый архив dist/. Откат на прошлую сборку — та же кнопка, action=rollback.
+name: Обновление сервера
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "Что сделать"
+        type: choice
+        options: [deploy, rollback, status]
+        default: deploy
+
+permissions:
+  contents: read
+
+concurrency:
+  group: server-update
+  cancel-in-progress: false
+
+jobs:
+  update:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    environment: production
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+        if: inputs.action == 'deploy'
+      - uses: actions/setup-node@v4
+        if: inputs.action == 'deploy'
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - name: Сборка и тесты
+        if: inputs.action == 'deploy'
+        env:
+          BUILD_ID: ${{ github.sha }}
+        run: |
+          npm ci
+          npm run typecheck
+          npm test
+          npm run build
+          tar -czf "$RUNNER_TEMP/release.tgz" -C dist .
+
+      - name: Ключ обновлений
+        working-directory: .
+        env:
+          KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$KEY" > ~/.ssh/deploy_key && chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$KNOWN" > ~/.ssh/known_hosts
+
+      - name: Выполнить на сервере
+        working-directory: .
+        env:
+          HOST: ${{ secrets.DEPLOY_HOST }}
+          ACTION: ${{ inputs.action }}
+        run: |
+          SSH="ssh -i $HOME/.ssh/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes content-deploy@$HOST"
+          if [ "$ACTION" = deploy ]; then
+            $SSH "deploy $GITHUB_SHA" < "$RUNNER_TEMP/release.tgz"
+          else
+            $SSH "$ACTION"
+          fi
+
+      - name: Убрать ключ
+        if: always()
+        working-directory: .
+        run: rm -f ~/.ssh/deploy_key
