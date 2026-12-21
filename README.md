@@ -39,9 +39,9 @@
 | 14 | [Правка вышедших Публикаций через API Площадок](docs/wayfinder/tickets/14-research-edit-published-posts.md) | research | ✅ закрыт | — |
 | 15 | [Безопасность и вход в панель](docs/wayfinder/tickets/15-grilling-security-access.md) | grilling | ✅ закрыт | 10 |
 | 16 | [Подготовка сервера под сервис](docs/wayfinder/tickets/16-task-server-prep.md) | task | ✅ закрыт | 15 |
-| 17 | [Закрыть вход по паролю в SSH](docs/wayfinder/tickets/17-task-ssh-hardening.md) | task | ⏳ открыт | — |
+| 17 | [Закрыть вход по паролю в SSH](docs/wayfinder/tickets/17-task-ssh-hardening.md) | task | ✅ закрыт | 16 |
 
-Итого: 15 закрыто, 1 в работе, 1 открыт.
+Итого: 16 закрыто, 1 в работе, 0 открыто.
 
 ## Секреты
 
