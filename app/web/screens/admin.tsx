@@ -4,36 +4,7 @@ import { icons } from "../icons.tsx";
 import { ApiError, ErrorMsg, Seg, api, fmtTime, initials, useApi, useToast } from "../lib.tsx";
 import { Header } from "./shell.tsx";
 
-// ---------- Настройки (пока готов раздел «Операторы»; остальные — Часть 2)
-
-const SECTIONS: [string, string, boolean][] = [
-  ["platforms", "Площадки", false],
-  ["ops", "Операторы", true],
-  ["report", "Отчёт аналитики", false],
-  ["ideas", "Подборка идей", false],
-  ["models", "Модели ИИ", false],
-  ["notify", "Мои уведомления", false],
-  ["storage", "Хранение и копии", false],
-];
-
-export function Settings() {
-  return (
-    <main>
-      <Header title="Настройки" sub="Все изменения записываются в Журнал действий" />
-      <div className="layout">
-        <div className="card menu">
-          {SECTIONS.map(([id, title, ready]) => (
-            <button key={id} className={id === "ops" ? "on" : ""} disabled={!ready} title={ready ? "" : "Часть 2 «Настройки»"}>
-              {id === "ops" ? icons.people : icons.settings}
-              {title}
-            </button>
-          ))}
-        </div>
-        <People />
-      </div>
-    </main>
-  );
-}
+// ---------- Настройки → Операторы (сам экран Настроек — settings.tsx)
 
 type P = {
   id: number; name: string; role: "admin" | "operator"; login: string | null; hasPassword: boolean;
@@ -42,7 +13,7 @@ type P = {
 };
 type Inv = { id: number; role: string; createdAt: string; expiresAt: string; createdBy: string | null };
 
-function People() {
+export function People() {
   const { data, error, reload } = useApi<{ people: P[]; invitations: Inv[] }>("/people");
   const [toast, show] = useToast();
   const [ask, setAsk] = useState<{ id: number; what: "delete" | "reset" } | null>(null);

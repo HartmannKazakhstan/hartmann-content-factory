@@ -1,0 +1,473 @@
+// Модель Настроек (тикеты 09, 11, 18, 19, 26): значения по умолчанию, проверка ввода, список отличий для
+// Журнала действий и полосы «Есть несохранённые изменения». Чистые функции — общие для сервера и панели.
+import { PLATFORMS, type Platform } from "./types.ts";
+
+export type Lang = "ru" | "kz" | "both";
+export type PublishMethod = "direct" | "buffer";
+
+export type PlatformSettings = {
+  enabled: boolean;
+  /** Часы выхода «ЧЧ:ММ» по Астане, по возрастанию; пусто — выходит «сейчас» (тикет 09, п. 5). */
+  slots: string[];
+  language: Lang;
+  instruction: string;
+  /** Постоянные хештеги, каждый с «#»; добавляются без ИИ. */
+  hashtags: string[];
+  signature: string;
+  method: PublishMethod;
+};
+
+export type ReportSettings = {
+  daily: { enabled: boolean; time: string };
+  weekly: { enabled: boolean; time: string; weekday: number };
+  monthly: { enabled: boolean; time: string };
+  /** Порог «Залетело»: во сколько раз просмотры выше медианы (тикет 18). */
+  viralFactor: number;
+};
+
+export type Topic = { id: string; name: string; ru: string; kz: string; en: string; enabled: boolean };
+
+export type IdeasSettings = {
+  enabled: boolean;
+  everyDays: number;
+  time: string;
+  freshDays: number;
+  minViews: number;
+  maxDurationSec: number;
+  perTopic: number;
+  maxPerDigest: number;
+  perWord: number;
+  youtubeFallback: boolean;
+  actorTiktok: string;
+  actorInstagram: string;
+  topics: Topic[];
+};
+
+export type ModelSettings = { transcribe: string; texts: string; report: string; ideas: string };
+
+export type StorageSettings = {
+  /** Через сколько дней удалять файлы Видео после «Завершено», «Отклонено», «Отозвано». */
+  deleteAfterDays: number;
+  /** Мало места: Уведомление Админам (мониторинг, тикет 24), ГБ. */
+  lowDiskGb: number;
+  /** Кому из Админов бот присылает Резервные копии (тикет 15); null — первому Админу. */
+  backupRecipientId: number | null;
+};
+
+export type Settings = {
+  platforms: Record<Platform, PlatformSettings>;
+  report: ReportSettings;
+  ideas: IdeasSettings;
+  models: ModelSettings;
+  storage: StorageSettings;
+};
+export type SectionId = keyof Settings;
+export const SECTION_IDS: SectionId[] = ["platforms", "report", "ideas", "models", "storage"];
+
+// ---------- справочники
+
+export const PLATFORM_NAMES: Record<Platform, string> = {
+  youtube: "YouTube",
+  instagram: "Instagram",
+  tiktok: "TikTok",
+  telegram: "Telegram-канал",
+  facebook: "Facebook",
+  threads: "Threads",
+};
+export const PLATFORM_ABBR: Record<Platform, string> = {
+  youtube: "YT", instagram: "IG", tiktok: "TT", telegram: "TG", facebook: "FB", threads: "TH",
+};
+
+/** Способы публикации на Площадку (тикет 10): TikTok — только через Buffer, остальные — напрямую. */
+export const METHODS: Record<Platform, PublishMethod[]> = {
+  youtube: ["direct"], instagram: ["direct"], tiktok: ["buffer"], telegram: ["direct"], facebook: ["direct"], threads: ["direct"],
+};
+export const METHOD_LABEL: Record<Platform, Record<PublishMethod, string>> = {
+  youtube: { direct: "Напрямую (YouTube Data API)", buffer: "Через посредника" },
+  instagram: { direct: "Напрямую (API Meta)", buffer: "Через посредника" },
+  tiktok: { direct: "Напрямую (API TikTok)", buffer: "Через Buffer" },
+  telegram: { direct: "Напрямую (бот в канале)", buffer: "Через посредника" },
+  facebook: { direct: "Напрямую (API Meta)", buffer: "Через посредника" },
+  threads: { direct: "Напрямую (API Meta)", buffer: "Через посредника" },
+};
+
+export const LANG_LABEL: Record<Lang, string> = { ru: "Русский", kz: "Казахский", both: "Оба" };
+export const WEEKDAYS = ["Понедельник", "Вторник", "Среда", "Четверг", "Пятница", "Суббота", "Воскресенье"];
+export const VIRAL_FACTORS = [1.5, 2, 3];
+export const IDEAS_EVERY = [2, 3, 7];
+export const IDEAS_FRESH = [3, 7, 14];
+export const DELETE_AFTER = [14, 30, 90];
+
+/** Модели по задачам (тикет 06). */
+export const MODEL_CHOICES: Record<keyof ModelSettings, string[]> = {
+  transcribe: ["gpt-transcribe", "gpt-4o-transcribe"],
+  texts: ["gpt-6-luna", "gpt-6.2-sol"],
+  report: ["gpt-6-luna", "gpt-6.2-sol"],
+  ideas: ["gpt-6.2-sol", "gpt-6-luna"],
+};
+export const MODEL_TASKS: Record<keyof ModelSettings, [string, string]> = {
+  transcribe: ["Расшифровка Видео", "речь → текст"],
+  texts: ["Тексты публикации", "заголовки, описания, хештеги"],
+  report: ["Отчёт аналитики", "разбор «почему залетело»"],
+  ideas: ["Подборка идей", "разбор роликов и сценарии"],
+};
+
+/** Ограничения ввода. */
+export const LIMITS = {
+  slots: 12,
+  instruction: 2000,
+  hashtags: 30,
+  hashtag: 60,
+  signature: 300,
+  topics: 15,
+  /** Всего слов поиска во включённых Темах (тикет 19). */
+  searchWords: 15,
+  topicName: 60,
+  word: 60,
+  actor: 100,
+};
+
+// ---------- значения по умолчанию
+
+const INSTRUCTIONS: Record<Platform, string> = {
+  youtube:
+    "Заголовок до 70 символов: суть и польза, без кликбейта. Описание 3–5 предложений: что показано, для кого, чем поможет автосервису. В конце — призыв подписаться.",
+  instagram:
+    "Коротко, 2–3 предложения. Первая строка — крючок с цифрой или вопросом. Можно 1–2 эмодзи. В конце — вопрос к аудитории или призыв написать в директ.",
+  tiktok: "Одна-две короткие фразы разговорным языком, крючок в начале. Без длинных объяснений.",
+  telegram: "2–4 предложения по делу, как сообщение для своих: что на видео и чем полезно. Без хештегов в середине текста.",
+  facebook: "3–4 предложения: что показано и какая польза для автосервиса. В конце — вопрос к аудитории.",
+  threads: "Одна-две живые фразы, как реплика в разговоре. Можно вопрос к аудитории.",
+};
+
+export function defaultSettings(): Settings {
+  const platforms = {} as Record<Platform, PlatformSettings>;
+  for (const p of PLATFORMS) {
+    platforms[p] = {
+      enabled: true,
+      slots: [],
+      language: "ru",
+      instruction: INSTRUCTIONS[p],
+      hashtags: [],
+      signature: "",
+      method: METHODS[p][0]!,
+    };
+  }
+  const topic = (id: string, name: string): Topic => ({ id, name, ru: name, kz: "", en: "", enabled: true });
+  return {
+    platforms,
+    report: {
+      daily: { enabled: true, time: "09:00" },
+      weekly: { enabled: true, time: "09:30", weekday: 1 },
+      monthly: { enabled: true, time: "10:00" },
+      viralFactor: 2,
+    },
+    ideas: {
+      enabled: true,
+      everyDays: 3,
+      time: "10:00",
+      freshDays: 7,
+      minViews: 10_000,
+      maxDurationSec: 180,
+      perTopic: 3,
+      maxPerDigest: 10,
+      perWord: 20,
+      youtubeFallback: true,
+      actorTiktok: "apidojo/tiktok-scraper",
+      actorInstagram: "apidojo/instagram-scraper",
+      topics: [
+        topic("t1", "чип-тюнинг"),
+        topic("t2", "диагностика авто"),
+        topic("t3", "оборудование для автосервиса"),
+        topic("t4", "ремонт ЭБУ"),
+        topic("t5", "автосервис как бизнес"),
+      ],
+    },
+    models: { transcribe: "gpt-transcribe", texts: "gpt-6-luna", report: "gpt-6-luna", ideas: "gpt-6.2-sol" },
+    storage: { deleteAfterDays: 30, lowDiskGb: 3, backupRecipientId: null },
+  };
+}
+
+// ---------- проверка ввода
+
+export class SettingsError extends Error {}
+
+const fail = (msg: string): never => {
+  throw new SettingsError(msg);
+};
+const obj = (v: unknown, what: string): Record<string, unknown> =>
+  v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : fail(`${what}: ожидался набор значений`);
+const bool = (v: unknown, what: string): boolean => (typeof v === "boolean" ? v : fail(`${what}: ожидалось да/нет`));
+const text = (v: unknown, what: string, max: number): string => {
+  if (typeof v !== "string") return fail(`${what}: ожидался текст`);
+  const s = v.trim();
+  if (s.length > max) fail(`${what}: не длиннее ${max} символов`);
+  return s;
+};
+const oneOf = <T>(v: unknown, list: readonly T[], what: string): T =>
+  list.includes(v as T) ? (v as T) : fail(`${what}: недопустимое значение`);
+const int = (v: unknown, what: string, min: number, max: number): number => {
+  const n = typeof v === "string" ? Number(v.replace(/\s/g, "")) : v;
+  if (typeof n !== "number" || !Number.isInteger(n) || n < min || n > max) fail(`${what}: целое число от ${min} до ${max}`);
+  return n as number;
+};
+
+/** «9:5», «09:05», « 9.05 » → «09:05». */
+export function normalizeTime(v: unknown, what = "Время"): string {
+  const m = typeof v === "string" ? /^\s*(\d{1,2})[:.](\d{2})\s*$/.exec(v) : null;
+  if (!m || Number(m[1]) > 23 || Number(m[2]) > 59) return fail(`${what}: время в виде ЧЧ:ММ, например 09:00`);
+  return `${m[1]!.padStart(2, "0")}:${m[2]}`;
+}
+
+/** Хештеги из строки или списка: разделители — пробелы и запятые, «#» добавляется сам, повторы убираются. */
+export function normalizeHashtags(v: unknown, what = "Хештеги"): string[] {
+  const raw = Array.isArray(v) ? v.join(" ") : typeof v === "string" ? v : fail(`${what}: ожидался текст`);
+  const out: string[] = [];
+  for (const part of (raw as string).split(/[\s,;]+/)) {
+    const word = part.replace(/^#+/, "");
+    if (!word) continue;
+    if (!/^[\p{L}\p{N}_]+$/u.test(word)) fail(`${what}: «${part}» — в хештеге только буквы, цифры и «_»`);
+    if (word.length > LIMITS.hashtag) fail(`${what}: «${part}» слишком длинный`);
+    const tag = `#${word}`;
+    if (!out.some((t) => t.toLowerCase() === tag.toLowerCase())) out.push(tag);
+  }
+  if (out.length > LIMITS.hashtags) fail(`${what}: не больше ${LIMITS.hashtags}`);
+  return out;
+}
+
+export function normalizeSlots(v: unknown, what = "Слоты"): string[] {
+  if (!Array.isArray(v)) return fail(`${what}: ожидался список`);
+  const set = [...new Set(v.map((s) => normalizeTime(s, what)))].sort();
+  if (set.length > LIMITS.slots) fail(`${what}: не больше ${LIMITS.slots} в день`);
+  return set;
+}
+
+function normalizePlatform(p: Platform, v: unknown): PlatformSettings {
+  const name = PLATFORM_NAMES[p];
+  const o = obj(v, name);
+  return {
+    enabled: bool(o.enabled, `${name}, включена`),
+    slots: normalizeSlots(o.slots, `${name}, Слоты`),
+    language: oneOf(o.language, ["ru", "kz", "both"] as const, `${name}, язык`),
+    instruction: text(o.instruction, `${name}, инструкция для ИИ`, LIMITS.instruction),
+    hashtags: normalizeHashtags(o.hashtags, `${name}, хештеги`),
+    signature: text(o.signature, `${name}, подпись`, LIMITS.signature),
+    method: oneOf(o.method, METHODS[p], `${name}, способ публикации`),
+  };
+}
+
+function normalizeReport(v: unknown): ReportSettings {
+  const o = obj(v, "Отчёт аналитики");
+  const d = obj(o.daily, "Дневной Отчёт");
+  const w = obj(o.weekly, "Недельный Отчёт");
+  const m = obj(o.monthly, "Месячный Отчёт");
+  return {
+    daily: { enabled: bool(d.enabled, "Дневной Отчёт"), time: normalizeTime(d.time, "Дневной Отчёт") },
+    weekly: {
+      enabled: bool(w.enabled, "Недельный Отчёт"),
+      time: normalizeTime(w.time, "Недельный Отчёт"),
+      weekday: int(w.weekday, "Недельный Отчёт, день недели", 1, 7),
+    },
+    monthly: { enabled: bool(m.enabled, "Месячный Отчёт"), time: normalizeTime(m.time, "Месячный Отчёт") },
+    viralFactor: oneOf(o.viralFactor, VIRAL_FACTORS, "Порог «Залетело»"),
+  };
+}
+
+function normalizeTopics(v: unknown): Topic[] {
+  if (!Array.isArray(v)) return fail("Темы: ожидался список");
+  if (v.length > LIMITS.topics) fail(`Темы: не больше ${LIMITS.topics}`);
+  const ids = new Set<string>();
+  const topics = v.map((t, i) => {
+    const o = obj(t, `Тема ${i + 1}`);
+    const name = text(o.name, `Тема ${i + 1}`, LIMITS.topicName);
+    if (!name) fail(`Тема ${i + 1}: нужно название`);
+    let id = typeof o.id === "string" && /^[\w-]{1,40}$/.test(o.id) ? o.id : "";
+    if (!id || ids.has(id)) id = `t${Date.now().toString(36)}${i}`;
+    ids.add(id);
+    const topic: Topic = {
+      id,
+      name,
+      ru: text(o.ru ?? "", `${name}, слово RU`, LIMITS.word),
+      kz: text(o.kz ?? "", `${name}, слово KZ`, LIMITS.word),
+      en: text(o.en ?? "", `${name}, слово EN`, LIMITS.word),
+      enabled: bool(o.enabled, `${name}, включена`),
+    };
+    if (topic.enabled && !topic.ru && !topic.kz && !topic.en) fail(`Тема «${name}»: нужно хотя бы одно слово поиска`);
+    return topic;
+  });
+  const names = topics.map((t) => t.name.toLowerCase());
+  const dup = names.find((n, i) => names.indexOf(n) !== i);
+  if (dup) fail(`Тема «${dup}» повторяется`);
+  if (searchWords(topics) > LIMITS.searchWords) fail(`Темы: не больше ${LIMITS.searchWords} слов поиска во включённых Темах`);
+  return topics;
+}
+
+/** Сколько запросов к сборщику даст выпуск: слова RU/KZ/EN включённых Тем. */
+export function searchWords(topics: Topic[]): number {
+  return topics.filter((t) => t.enabled).reduce((n, t) => n + [t.ru, t.kz, t.en].filter(Boolean).length, 0);
+}
+
+function normalizeIdeas(v: unknown): IdeasSettings {
+  const o = obj(v, "Подборка идей");
+  const actor = (x: unknown, what: string) => {
+    const s = text(x, what, LIMITS.actor);
+    if (!/^[\w.-]+[/~][\w.-]+$/.test(s)) fail(`${what}: имя актора Apify в виде автор/актор`);
+    return s;
+  };
+  return {
+    enabled: bool(o.enabled, "Подборка идей"),
+    everyDays: oneOf(o.everyDays, IDEAS_EVERY, "Подборка, как часто"),
+    time: normalizeTime(o.time, "Подборка, время"),
+    freshDays: oneOf(o.freshDays, IDEAS_FRESH, "Подборка, свежесть роликов"),
+    minViews: int(o.minViews, "Подборка, минимум просмотров", 100, 100_000_000),
+    maxDurationSec: int(o.maxDurationSec, "Подборка, максимальная длина", 15, 3600),
+    perTopic: int(o.perTopic, "Подборка, роликов на Тему", 1, 10),
+    maxPerDigest: int(o.maxPerDigest, "Подборка, роликов в выпуске", 1, 30),
+    perWord: int(o.perWord, "Подборка, результатов на слово", 5, 100),
+    youtubeFallback: bool(o.youtubeFallback, "Подборка, запасной YouTube"),
+    actorTiktok: actor(o.actorTiktok, "Сборщик TikTok"),
+    actorInstagram: actor(o.actorInstagram, "Сборщик Instagram"),
+    topics: normalizeTopics(o.topics),
+  };
+}
+
+function normalizeModels(v: unknown): ModelSettings {
+  const o = obj(v, "Модели ИИ");
+  const pick = (k: keyof ModelSettings) => oneOf(o[k], MODEL_CHOICES[k], MODEL_TASKS[k][0]);
+  return { transcribe: pick("transcribe"), texts: pick("texts"), report: pick("report"), ideas: pick("ideas") };
+}
+
+function normalizeStorage(v: unknown, adminIds: number[]): StorageSettings {
+  const o = obj(v, "Хранение и копии");
+  const rid = o.backupRecipientId;
+  if (rid !== null && rid !== undefined && !adminIds.includes(rid as number)) fail("Копии можно присылать только Админу");
+  return {
+    deleteAfterDays: oneOf(o.deleteAfterDays, DELETE_AFTER, "Удалять файлы Видео"),
+    lowDiskGb: int(o.lowDiskGb, "Порог «мало места», ГБ", 1, 100),
+    backupRecipientId: (rid ?? null) as number | null,
+  };
+}
+
+/** Проверить и привести раздел к правильному виду. Ошибка — SettingsError с понятным текстом. */
+export function normalizeSection<K extends SectionId>(id: K, value: unknown, opts: { adminIds?: number[] } = {}): Settings[K] {
+  switch (id) {
+    case "platforms": {
+      const o = obj(value, "Площадки");
+      const out = {} as Record<Platform, PlatformSettings>;
+      for (const p of PLATFORMS) out[p] = normalizePlatform(p, o[p]);
+      return out as Settings[K];
+    }
+    case "report":
+      return normalizeReport(value) as Settings[K];
+    case "ideas":
+      return normalizeIdeas(value) as Settings[K];
+    case "models":
+      return normalizeModels(value) as Settings[K];
+    case "storage":
+      return normalizeStorage(value, opts.adminIds ?? []) as Settings[K];
+  }
+  return fail(`Неизвестный раздел настроек «${String(id)}»`);
+}
+
+/** Сохранённое значение поверх значений по умолчанию: новые поля из следующих Частей получают значение сами. */
+export function mergeDefaults<K extends SectionId>(id: K, stored: unknown): Settings[K] {
+  const def = defaultSettings()[id];
+  if (!stored || typeof stored !== "object") return def;
+  if (id === "platforms") {
+    const out = {} as Record<Platform, PlatformSettings>;
+    for (const p of PLATFORMS) out[p] = { ...(def as Settings["platforms"])[p], ...((stored as any)[p] ?? {}) };
+    return out as Settings[K];
+  }
+  const merged: any = { ...def, ...(stored as object) };
+  if (id === "report") for (const k of ["daily", "weekly", "monthly"]) merged[k] = { ...(def as any)[k], ...(merged[k] ?? {}) };
+  return merged;
+}
+
+// ---------- отличия: для Журнала действий и полосы несохранённых изменений
+
+const yes = (b: boolean) => (b ? "вкл" : "выкл");
+const quote = (s: string, max = 40) => (s ? `«${s.length > max ? s.slice(0, max - 1) + "…" : s}»` : "пусто");
+const list = (a: string[]) => (a.length ? a.join(" ") : "нет");
+
+export type Change = { section: SectionId; label: string; from: string; to: string };
+
+export function changeText(c: Change): string {
+  return `${c.label}: ${c.from} → ${c.to}`;
+}
+
+/** Что поменялось в разделе, человеческими словами. */
+export function diffSection<K extends SectionId>(id: K, a: Settings[K], b: Settings[K], names: { people?: Record<number, string> } = {}): Change[] {
+  const out: Change[] = [];
+  const add = (label: string, from: string, to: string) => {
+    if (from !== to) out.push({ section: id, label, from, to });
+  };
+  if (id === "platforms") {
+    const x = a as Settings["platforms"];
+    const y = b as Settings["platforms"];
+    for (const p of PLATFORMS) {
+      const n = PLATFORM_NAMES[p];
+      add(`${n} — включена`, yes(x[p].enabled), yes(y[p].enabled));
+      add(`${n} — Слоты`, list(x[p].slots), list(y[p].slots));
+      add(`${n} — язык`, LANG_LABEL[x[p].language], LANG_LABEL[y[p].language]);
+      add(`${n} — инструкция для ИИ`, quote(x[p].instruction), quote(y[p].instruction));
+      add(`${n} — хештеги`, list(x[p].hashtags), list(y[p].hashtags));
+      add(`${n} — подпись`, quote(x[p].signature), quote(y[p].signature));
+      add(`${n} — способ публикации`, METHOD_LABEL[p][x[p].method], METHOD_LABEL[p][y[p].method]);
+    }
+  } else if (id === "report") {
+    const x = a as ReportSettings;
+    const y = b as ReportSettings;
+    add("Дневной Отчёт", yes(x.daily.enabled), yes(y.daily.enabled));
+    add("Дневной Отчёт — время", x.daily.time, y.daily.time);
+    add("Недельный Отчёт", yes(x.weekly.enabled), yes(y.weekly.enabled));
+    add("Недельный Отчёт — время", x.weekly.time, y.weekly.time);
+    add("Недельный Отчёт — день", WEEKDAYS[x.weekly.weekday - 1]!, WEEKDAYS[y.weekly.weekday - 1]!);
+    add("Месячный Отчёт", yes(x.monthly.enabled), yes(y.monthly.enabled));
+    add("Месячный Отчёт — время", x.monthly.time, y.monthly.time);
+    add("Порог «Залетело»", `×${x.viralFactor}`, `×${y.viralFactor}`);
+  } else if (id === "ideas") {
+    const x = a as IdeasSettings;
+    const y = b as IdeasSettings;
+    add("Подборка идей", yes(x.enabled), yes(y.enabled));
+    add("Подборка — как часто", `раз в ${x.everyDays} дн.`, `раз в ${y.everyDays} дн.`);
+    add("Подборка — время", x.time, y.time);
+    add("Подборка — свежесть роликов", `${x.freshDays} дн.`, `${y.freshDays} дн.`);
+    add("Подборка — минимум просмотров", String(x.minViews), String(y.minViews));
+    add("Подборка — максимальная длина", `${x.maxDurationSec} с`, `${y.maxDurationSec} с`);
+    add("Подборка — роликов на Тему", String(x.perTopic), String(y.perTopic));
+    add("Подборка — роликов в выпуске", String(x.maxPerDigest), String(y.maxPerDigest));
+    add("Подборка — результатов на слово", String(x.perWord), String(y.perWord));
+    add("Подборка — запасной YouTube", yes(x.youtubeFallback), yes(y.youtubeFallback));
+    add("Сборщик TikTok", x.actorTiktok, y.actorTiktok);
+    add("Сборщик Instagram", x.actorInstagram, y.actorInstagram);
+    const before = new Map(x.topics.map((t) => [t.id, t]));
+    const after = new Map(y.topics.map((t) => [t.id, t]));
+    for (const t of y.topics) {
+      const o = before.get(t.id);
+      const words = (q: Topic) => [q.ru, q.kz, q.en].map((w) => w || "—").join(" / ");
+      if (!o) out.push({ section: id, label: `Тема «${t.name}»`, from: "нет", to: `добавлена (${words(t)})` });
+      else {
+        add(`Тема «${o.name}» — название`, o.name, t.name);
+        add(`Тема «${t.name}»`, o.enabled ? "включена" : "выключена", t.enabled ? "включена" : "выключена");
+        add(`Тема «${t.name}» — слова RU / KZ / EN`, words(o), words(t));
+      }
+    }
+    for (const o of x.topics) if (!after.has(o.id)) out.push({ section: id, label: `Тема «${o.name}»`, from: "была", to: "удалена" });
+  } else if (id === "models") {
+    const x = a as ModelSettings;
+    const y = b as ModelSettings;
+    for (const k of Object.keys(MODEL_TASKS) as (keyof ModelSettings)[]) add(`Модель: ${MODEL_TASKS[k][0]}`, x[k], y[k]);
+  } else if (id === "storage") {
+    const x = a as StorageSettings;
+    const y = b as StorageSettings;
+    const who = (rid: number | null) => (rid === null ? "первому Админу" : names.people?.[rid] ?? `#${rid}`);
+    add("Удалять файлы Видео через", `${x.deleteAfterDays} дн.`, `${y.deleteAfterDays} дн.`);
+    add("Порог «мало места»", `${x.lowDiskGb} ГБ`, `${y.lowDiskGb} ГБ`);
+    add("Куда присылать копии", who(x.backupRecipientId), who(y.backupRecipientId));
+  }
+  return out;
+}
+
+export function diffAll(a: Settings, b: Settings, names: { people?: Record<number, string> } = {}): Change[] {
+  return SECTION_IDS.flatMap((id) => diffSection(id, a[id], b[id], names));
+}

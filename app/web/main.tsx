@@ -3,10 +3,11 @@ import { StrictMode, useCallback, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "./styles.css";
 import { api, usePath, type Person } from "./lib.tsx";
-import { Keys, Settings } from "./screens/admin.tsx";
+import { Keys } from "./screens/admin.tsx";
 import { Login, Reset, Setup, Welcome } from "./screens/auth.tsx";
 import { DevTelegram } from "./screens/devtelegram.tsx";
-import { Home, Journal, Sessions, Soon } from "./screens/pages.tsx";
+import { Home, Journal, Notifications, Sessions, Soon } from "./screens/pages.tsx";
+import { Settings } from "./screens/settings.tsx";
 import { Shell } from "./screens/shell.tsx";
 
 const PUBLIC = ["/login", "/reset", "/welcome", "/setup", "/dev/telegram"];
@@ -46,7 +47,8 @@ function App() {
   else if (path.startsWith("/sessions")) screen = <Sessions />;
   else if (admin && path.startsWith("/keys")) screen = <Keys />;
   else if (admin && path.startsWith("/journal")) screen = <Journal />;
-  else if (admin && path.startsWith("/settings")) screen = <Settings />;
+  else if (admin && path.startsWith("/settings")) screen = <Settings path={path} go={go} />;
+  else if (path.startsWith("/notifications")) screen = <Notifications />;
   else screen = <Soon path={path} />;
 
   return (

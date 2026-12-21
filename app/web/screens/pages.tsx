@@ -1,6 +1,7 @@
 // Видео (пока пустая доска), заготовки будущих разделов, «Мои входы», Журнал действий.
 import { useState } from "react";
 import { ErrorMsg, api, fmtTime, todayLine, useApi, useToast, type Person } from "../lib.tsx";
+import { MyNotify } from "./settings.tsx";
 import { Header } from "./shell.tsx";
 
 export function Home({ me }: { me: Person }) {
@@ -76,7 +77,6 @@ const SOON: Record<string, [string, string]> = {
   "/calendar": ["Календарь выхода", "Часть 7 «Слоты и Календарь»"],
   "/reports": ["Отчёты", "этап «аналитика»"],
   "/ideas": ["Подборки", "этап «идеи»"],
-  "/notifications": ["Уведомления", "Часть 8 «Уведомления»"],
 };
 
 export function Soon({ path }: { path: string }) {
@@ -88,6 +88,21 @@ export function Soon({ path }: { path: string }) {
         <div className="lbl"><i className="g" />Скоро</div>
         <div className="sub" style={{ marginTop: 12 }}>Раздел появится в {when}.</div>
       </section>
+    </main>
+  );
+}
+
+// ---------- Уведомления: список — Часть 8; галочки «дублировать в Telegram» — уже здесь (Оператору Настройки закрыты)
+
+export function Notifications() {
+  return (
+    <main>
+      <Header title="Уведомления" />
+      <section className="card">
+        <div className="lbl"><i className="g" />Скоро</div>
+        <div className="sub" style={{ marginTop: 12 }}>Список Уведомлений в панели появится в Части 8 «Уведомления».</div>
+      </section>
+      <MyNotify />
     </main>
   );
 }

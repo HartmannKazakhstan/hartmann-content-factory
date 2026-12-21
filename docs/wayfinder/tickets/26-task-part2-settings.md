@@ -1,7 +1,7 @@
 ---
 type: task
 status: open
-assignee:
+assignee: claude-session-26
 blocked_by: [24]
 ---
 # Часть 2 «Настройки»

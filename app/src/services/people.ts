@@ -19,6 +19,7 @@ import {
   type FailureState,
   type LinkKind,
 } from "../domain/auth.ts";
+import { parsePrefs, wantsTelegram } from "../domain/notify.ts";
 import type { PublishMode, Role } from "../domain/types.ts";
 import { audit } from "./audit.ts";
 import { iso, type Actor, type Ctx } from "./context.ts";
@@ -34,6 +35,8 @@ export type PersonRow = {
   last_login_at: string | null;
   deleted_at: string | null;
   created_at: string;
+  /** «Мои уведомления»: JSON {событие: да/нет} или NULL — по умолчанию (тикет 26). */
+  notify_telegram: string | null;
 };
 
 export type Meta = { ip: string; userAgent: string };
@@ -83,13 +86,13 @@ export function setupDone(ctx: Ctx): boolean {
   return admins(ctx).some((a) => a.telegram_id !== null && a.login !== null);
 }
 
-/** Уведомление Админам: в панели всегда, в Telegram — сразу (галочки по событиям — Часть 8). */
+/** Уведомление Админам: в панели всегда, в Telegram — если Админ отметил это событие в «Моих уведомлениях». */
 export async function notifyAdmins(ctx: Ctx, kind: string, title: string, body: string, icon = "⚠️"): Promise<void> {
   for (const a of admins(ctx)) {
     ctx.db
       .prepare("INSERT INTO notifications (person_id, kind, title, body, created_at) VALUES (?, ?, ?, ?, ?)")
       .run(a.id, kind, title, body, iso(ctx.now()));
-    if (a.telegram_id) await ctx.telegram.sendMessage(a.telegram_id, `${icon} ${title}\n${body}`);
+    if (a.telegram_id && wantsTelegram(a.role, parsePrefs(a.notify_telegram), kind)) await ctx.telegram.sendMessage(a.telegram_id, `${icon} ${title}\n${body}`);
   }
 }
 

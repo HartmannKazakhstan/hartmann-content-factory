@@ -6,6 +6,7 @@ import fs from "node:fs";
 import net from "node:net";
 import { iso, type Ctx } from "./context.ts";
 import { notifyAdmins } from "./people.ts";
+import { getSection } from "./settings.ts";
 
 export type CheckResult = { id: string; label: string; ok: boolean; detail: string };
 
@@ -20,7 +21,7 @@ export type Probe = {
   disk(path: string): { freeGb: number; freePct: number };
 };
 
-/** Пороги. Позже переедут в Настройки (Часть 2). */
+/** Пороги. Порог свободного места на диске (ГБ) задаётся в Настройках → «Хранение и копии» (тикет 26). */
 export const LIMITS = { minAvailableMb: 150, maxSwapUsedMb: 1024, minDiskFreeGb: 3, minDiskFreePct: 10 };
 
 /** Порядок строк в панели. */
@@ -75,12 +76,13 @@ export async function workerChecks(ctx: Ctx, probe: Probe): Promise<CheckResult[
   });
 
   const d = probe.disk(ctx.config.dataDir);
-  const diskOk = d.freeGb >= LIMITS.minDiskFreeGb && d.freePct >= LIMITS.minDiskFreePct;
+  const minGb = getSection(ctx, "storage").lowDiskGb;
+  const diskOk = d.freeGb >= minGb && d.freePct >= LIMITS.minDiskFreePct;
   out.push({
     id: "disk",
     label: "Диск",
     ok: diskOk,
-    detail: `свободно ${d.freeGb} ГБ (${d.freePct}%)` + (diskOk ? "" : ` (порог: ≥ ${LIMITS.minDiskFreeGb} ГБ и ≥ ${LIMITS.minDiskFreePct}%)`),
+    detail: `свободно ${d.freeGb} ГБ (${d.freePct}%)` + (diskOk ? "" : ` (порог: ≥ ${minGb} ГБ и ≥ ${LIMITS.minDiskFreePct}%)`),
   });
   return out;
 }

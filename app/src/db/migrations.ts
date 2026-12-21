@@ -125,4 +125,19 @@ export const migrations: Migration[] = [
       );
     `,
   },
+  {
+    id: 4,
+    name: "настройки (тикет 26)",
+    sql: `
+      -- Разделы Настроек: platforms, report, ideas, models, storage. value — JSON; чего нет — значение по умолчанию.
+      CREATE TABLE settings (
+        key         TEXT PRIMARY KEY,
+        value       TEXT NOT NULL,
+        updated_at  TEXT NOT NULL,
+        updated_by  TEXT NOT NULL DEFAULT ''
+      );
+      -- «Мои уведомления»: какие события дублировать в Telegram (JSON {событие: да/нет}); NULL — по умолчанию.
+      ALTER TABLE people ADD COLUMN notify_telegram TEXT;
+    `,
+  },
 ];

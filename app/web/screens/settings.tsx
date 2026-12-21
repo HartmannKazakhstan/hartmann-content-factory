@@ -1,0 +1,536 @@
+// Настройки (тикет 26) по образцу prototypes/design/settings-dark.html: меню разделов слева, справа содержимое,
+// внизу полоса «Есть несохранённые изменения». Операторы и «Мои уведомления» сохраняются сразу.
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import {
+  DELETE_AFTER,
+  IDEAS_EVERY,
+  IDEAS_FRESH,
+  LANG_LABEL,
+  LIMITS,
+  METHODS,
+  METHOD_LABEL,
+  MODEL_CHOICES,
+  MODEL_TASKS,
+  PLATFORM_ABBR,
+  PLATFORM_NAMES,
+  SECTION_IDS,
+  VIRAL_FACTORS,
+  WEEKDAYS,
+  changeText,
+  diffSection,
+  normalizeSection,
+  normalizeTime,
+  searchWords,
+  type Change,
+  type IdeasSettings,
+  type Lang,
+  type ModelSettings,
+  type PlatformSettings,
+  type SectionId,
+  type Settings as S,
+  type Topic,
+} from "../../src/domain/settings.ts";
+import { PLATFORMS, type Platform } from "../../src/domain/types.ts";
+import { icons } from "../icons.tsx";
+import { ApiError, ErrorMsg, Seg, api, useApi, useToast } from "../lib.tsx";
+import { People } from "./admin.tsx";
+import { Header } from "./shell.tsx";
+
+type MenuId = "platforms" | "ops" | "report" | "ideas" | "models" | "notify" | "storage";
+const MENU: [MenuId, string, ReactNode][] = [
+  ["platforms", "Площадки", icons.videos],
+  ["ops", "Операторы", icons.people],
+  ["report", "Отчёт аналитики", icons.reports],
+  ["ideas", "Подборка идей", icons.ideas],
+  ["models", "Модели ИИ", icons.spark],
+  ["notify", "Мои уведомления", icons.bell],
+  ["storage", "Хранение и копии", icons.disk],
+];
+const SECTION_TITLE: Record<SectionId, string> = {
+  platforms: "Площадки", report: "Отчёт аналитики", ideas: "Подборка идей", models: "Модели ИИ", storage: "Хранение и копии",
+};
+
+type Admin = { id: number; name: string; telegramLinked: boolean };
+type Loaded = { settings: S; admins: Admin[]; disk: { freeGb: number; totalGb: number } | null };
+
+/** Черновик: поля ввода могут временно хранить текст (хештеги, числа) — сервер приводит их к виду при сохранении. */
+type Draft = S;
+const clone = <X,>(x: X): X => JSON.parse(JSON.stringify(x));
+
+/** Что изменено в черновике и есть ли ошибки — для полосы внизу. */
+function pending(saved: S, draft: Draft, people: Record<number, string>) {
+  const changes: Change[] = [];
+  const errors: string[] = [];
+  for (const id of SECTION_IDS) {
+    if (JSON.stringify(saved[id]) === JSON.stringify(draft[id])) continue;
+    try {
+      const norm = normalizeSection(id, draft[id], { adminIds: Object.keys(people).map(Number) });
+      changes.push(...diffSection(id, saved[id], norm, { people }));
+    } catch (e) {
+      errors.push((e as Error).message);
+      changes.push({ section: id, label: SECTION_TITLE[id], from: "", to: "" });
+    }
+  }
+  return { changes, errors };
+}
+
+export function Settings({ path, go }: { path: string; go: (to: string) => void }) {
+  const sec = (MENU.find(([id]) => path.startsWith(`/settings/${id}`))?.[0] ?? "platforms") as MenuId;
+  const { data, error, reload } = useApi<Loaded>("/settings");
+  const [saved, setSaved] = useState<S | null>(null);
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [toast, show] = useToast();
+
+  useEffect(() => {
+    if (data) {
+      setSaved(data.settings);
+      setDraft(clone(data.settings));
+    }
+  }, [data]);
+
+  const people = useMemo(() => Object.fromEntries((data?.admins ?? []).map((a) => [a.id, a.name])), [data]);
+  const { changes, errors } = useMemo(
+    () => (saved && draft ? pending(saved, draft, people) : { changes: [], errors: [] }),
+    [saved, draft, people],
+  );
+  const dirty = changes.length > 0;
+
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    addEventListener("beforeunload", warn);
+    return () => removeEventListener("beforeunload", warn);
+  }, [dirty]);
+
+  // В узком окне меню — лента вбок: показываем выбранный раздел.
+  useEffect(() => {
+    document.querySelector(".menu button.on")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [sec]);
+
+  const set = <K extends SectionId>(id: K, fn: (v: S[K]) => S[K]) => setDraft((d) => (d ? { ...d, [id]: fn(clone(d[id])) } : d));
+
+  const save = async () => {
+    if (!saved || !draft) return;
+    setBusy(true);
+    setErr(null);
+    try {
+      const body: Partial<S> = {};
+      for (const id of SECTION_IDS) if (JSON.stringify(saved[id]) !== JSON.stringify(draft[id])) (body as any)[id] = draft[id];
+      const r = await api<Loaded & { changes: number }>("/settings", { settings: body });
+      setSaved(r.settings);
+      setDraft(clone(r.settings));
+      show(r.changes ? `Сохранено изменений: ${r.changes} · записано в Журнал действий` : "Изменений нет");
+    } catch (e) {
+      setErr(e instanceof ApiError ? e.message : "Сервер не отвечает");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const shown = changes.slice(0, 2).map((c) => c.label).join(", ");
+  return (
+    <main>
+      <Header title="Настройки" sub="Всё поведение сервиса меняется здесь. Изменения пишутся в Журнал действий." />
+      <div className="layout">
+        <div className="card menu">
+          {MENU.map(([id, title, icon], i) => (
+            <span key={id} style={{ display: "contents" }}>
+              {i === 5 && <hr />}
+              <button className={id === sec ? "on" : ""} onClick={() => go(`/settings/${id}`)}>
+                {icon}
+                {title}
+              </button>
+            </span>
+          ))}
+        </div>
+        <div className="stack" style={{ gap: 24, minWidth: 0 }}>
+          <ErrorMsg error={error} />
+          {sec === "ops" && <People />}
+          {sec === "notify" && <MyNotify />}
+          {draft && data && sec === "platforms" && <Platforms value={draft.platforms} set={(fn) => set("platforms", fn)} />}
+          {draft && sec === "report" && <Report value={draft.report} set={(fn) => set("report", fn)} />}
+          {draft && sec === "ideas" && <Ideas value={draft.ideas} set={(fn) => set("ideas", fn)} />}
+          {draft && sec === "models" && <Models value={draft.models} set={(fn) => set("models", fn)} />}
+          {draft && data && sec === "storage" && <Storage value={draft.storage} set={(fn) => set("storage", fn)} admins={data.admins} disk={data.disk} />}
+          {!data && !error && sec !== "ops" && sec !== "notify" && <div className="dim">Загрузка…</div>}
+
+          {dirty && (
+            <div className="savebar">
+              <div className="what">
+                Есть несохранённые изменения: <b>{shown}</b>
+                {changes.length > 2 && <> и ещё {changes.length - 2}</>}
+                {errors.length > 0 && <div className="bad">{errors[0]}</div>}
+                {err && <div className="bad">{err}</div>}
+              </div>
+              <div className="btns">
+                <button className="btn" disabled={busy} onClick={() => { setDraft(clone(saved!)); setErr(null); }}>Отменить</button>
+                <button className="btn p" disabled={busy || errors.length > 0} title={changes.map((c) => (c.from || c.to ? changeText(c) : c.label)).join("\n")} onClick={save}>
+                  {busy ? "Сохраняю…" : "Сохранить"}
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+      {toast}
+    </main>
+  );
+}
+
+// ---------- мелочи
+
+function Toggle({ on, onChange, label }: { on: boolean; onChange: (v: boolean) => void; label: string }) {
+  return <button type="button" role="switch" aria-checked={on} aria-label={label} className={`tg ${on ? "on" : ""}`} onClick={() => onChange(!on)} />;
+}
+
+function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
+  return (
+    <div className="field">
+      <label>{label}{hint && <em>{hint}</em>}</label>
+      {children}
+    </div>
+  );
+}
+
+function Row({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
+  return (
+    <div className="row">
+      <div className="k"><b>{title}</b>{hint && <span>{hint}</span>}</div>
+      <div className="v">{children}</div>
+    </div>
+  );
+}
+
+function TimeInput({ value, onChange, label }: { value: string; onChange: (v: string) => void; label: string }) {
+  return <input type="time" className="num time" aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} />;
+}
+
+/** Слоты плашками: «+ Добавить» открывает поле времени. */
+function Slots({ value, onChange }: { value: string[]; onChange: (v: string[]) => void }) {
+  const [adding, setAdding] = useState<string | null>(null);
+  const add = () => {
+    try {
+      const t = normalizeTime(adding ?? "");
+      onChange([...new Set([...value, t])].sort());
+      setAdding(null);
+    } catch {
+      /* пустое или неполное время — просто ждём */
+    }
+  };
+  return (
+    <div className="chips">
+      {value.map((s) => (
+        <span className="chip num" key={s}>{s}<button type="button" aria-label={`Убрать ${s}`} onClick={() => onChange(value.filter((x) => x !== s))}>×</button></span>
+      ))}
+      {adding === null ? (
+        value.length < LIMITS.slots && <button type="button" className="chip add" onClick={() => setAdding("12:00")}>+ Добавить</button>
+      ) : (
+        <span className="chip edit">
+          <input type="time" className="num time" autoFocus value={adding} onChange={(e) => setAdding(e.target.value)} onKeyDown={(e) => e.key === "Enter" && add()} />
+          <button type="button" className="btn sm p" onClick={add}>OK</button>
+          <button type="button" aria-label="Отмена" onClick={() => setAdding(null)}>×</button>
+        </span>
+      )}
+      {value.length === 0 && adding === null && <span className="dim" style={{ alignSelf: "center", fontSize: 12 }}>нет Слотов — выходит сразу</span>}
+    </div>
+  );
+}
+
+// ---------- Площадки
+
+function Platforms({ value, set }: { value: S["platforms"]; set: (fn: (v: S["platforms"]) => S["platforms"]) => void }) {
+  const [cur, setCur] = useState<Platform>("instagram");
+  const p = value[cur];
+  const upd = (patch: Partial<PlatformSettings>) => set((v) => ({ ...v, [cur]: { ...v[cur], ...patch } }));
+  const name = PLATFORM_NAMES[cur];
+  const hashtags = Array.isArray(p.hashtags) ? p.hashtags.join(" ") : (p.hashtags as unknown as string);
+  const connHint =
+    cur === "tiktok" ? "TikTok публикуется через Buffer: токен — на экране «Ключи», подключение аккаунта — в Части 6"
+    : cur === "telegram" ? "Бот должен быть админом канала — подключение в Части 6"
+    : "Вход в аккаунт Площадки (OAuth) появится в Части 6 «Площадки»";
+  return (
+    <>
+      <section className="card">
+        <div className="lbl"><i />Площадки</div>
+        <div className="plist">
+          {PLATFORMS.map((id) => (
+            <button type="button" key={id} className={`pc ${id === cur ? "on" : ""}`} onClick={() => setCur(id)}>
+              <span className="top"><span className="ico">{PLATFORM_ABBR[id]}</span><b>{PLATFORM_NAMES[id]}</b></span>
+              <span className={`st ${value[id].enabled ? "wt" : "off"}`}>{value[id].enabled ? "не подключена" : "выключена"}</span>
+              <span className="slots num">{value[id].slots.length ? value[id].slots.join(" · ") : "без Слотов"}</span>
+            </button>
+          ))}
+        </div>
+      </section>
+      <section className="card stack" style={{ gap: 24 }}>
+        <div className="head-row">
+          <div>
+            <h2>{name}</h2>
+            <div className="desc">Как публикуем на эту Площадку и что добавляем к текстам</div>
+          </div>
+          <span className="sp" />
+          <span className="tgl">
+            <span className="dim">{p.enabled ? "Включена" : "Выключена"}</span>
+            <Toggle on={p.enabled} label={`Включить ${name}`} onChange={(enabled) => upd({ enabled })} />
+          </span>
+        </div>
+        <div className="conn wt">
+          <div className="k"><b>Не подключена</b><span>{connHint}</span></div>
+          <button type="button" className="btn sm p" disabled title="Часть 6 «Площадки»">Подключить {name}</button>
+        </div>
+        {!p.enabled && <div className="msg warn">Выключенную Площадку бот не предлагает Операторам, на неё ничего не публикуется.</div>}
+        <div className="g2">
+          <Field label="Слоты выхода" hint="время по Астане"><Slots value={p.slots} onChange={(slots) => upd({ slots })} /></Field>
+          <Field label="Язык текстов" hint={cur === "youtube" && p.language === "both" ? "заголовок RU, описание на двух" : undefined}>
+            <Seg<Lang> value={p.language} onChange={(language) => upd({ language })} options={(["ru", "kz", "both"] as Lang[]).map((l) => [l, LANG_LABEL[l]])} />
+          </Field>
+        </div>
+        <Field label="Инструкция для ИИ" hint={`тон, длина, что упоминать · ${p.instruction.length}/${LIMITS.instruction}`}>
+          <textarea value={p.instruction} maxLength={LIMITS.instruction} onChange={(e) => upd({ instruction: e.target.value })} />
+        </Field>
+        <div className="g2">
+          <Field label="Постоянные хештеги" hint="добавляются всегда">
+            <input type="text" value={hashtags} placeholder="#hartmannkz #оборудованиедляавтосервиса" onChange={(e) => upd({ hashtags: e.target.value as unknown as string[] })} />
+          </Field>
+          <Field label="Постоянная подпись" hint="в конце, без ИИ">
+            <input type="text" value={p.signature} maxLength={LIMITS.signature} placeholder="Hartmann Kazakhstan · +7 7xx xxx xx xx" onChange={(e) => upd({ signature: e.target.value })} />
+          </Field>
+        </div>
+        <Field label="Как публикуем">
+          <div className="seg">
+            {(["direct", "buffer"] as const).map((m) => (
+              <button key={m} type="button" className={p.method === m ? "on" : ""} disabled={!METHODS[cur].includes(m)} onClick={() => upd({ method: m })}>
+                {METHOD_LABEL[cur][m]}
+              </button>
+            ))}
+          </div>
+        </Field>
+      </section>
+    </>
+  );
+}
+
+// ---------- Отчёт аналитики
+
+function Report({ value: r, set }: { value: S["report"]; set: (fn: (v: S["report"]) => S["report"]) => void }) {
+  return (
+    <section className="card">
+      <h2>Отчёт аналитики</h2>
+      <div className="desc">Три вида Отчёта, у каждого свой выключатель и время. Пока только сохраняются — выпуски начнутся на этапе «аналитика».</div>
+      <div style={{ marginTop: 12 }}>
+        <Row title="Дневной" hint="каждое утро, описывает позавчера">
+          <TimeInput label="Время дневного" value={r.daily.time} onChange={(time) => set((v) => ({ ...v, daily: { ...v.daily, time } }))} />
+          <Toggle label="Дневной Отчёт" on={r.daily.enabled} onChange={(enabled) => set((v) => ({ ...v, daily: { ...v.daily, enabled } }))} />
+        </Row>
+        <Row title="Недельный" hint="прошлая неделя против позапрошлой">
+          <select aria-label="День недели" value={r.weekly.weekday} onChange={(e) => set((v) => ({ ...v, weekly: { ...v.weekly, weekday: Number(e.target.value) } }))}>
+            {WEEKDAYS.map((d, i) => <option key={d} value={i + 1}>{d}</option>)}
+          </select>
+          <TimeInput label="Время недельного" value={r.weekly.time} onChange={(time) => set((v) => ({ ...v, weekly: { ...v.weekly, time } }))} />
+          <Toggle label="Недельный Отчёт" on={r.weekly.enabled} onChange={(enabled) => set((v) => ({ ...v, weekly: { ...v.weekly, enabled } }))} />
+        </Row>
+        <Row title="Месячный" hint="3-го числа, прошлый месяц">
+          <TimeInput label="Время месячного" value={r.monthly.time} onChange={(time) => set((v) => ({ ...v, monthly: { ...v.monthly, time } }))} />
+          <Toggle label="Месячный Отчёт" on={r.monthly.enabled} onChange={(enabled) => set((v) => ({ ...v, monthly: { ...v.monthly, enabled } }))} />
+        </Row>
+        <Row title="Порог «Залетело»" hint="во сколько раз просмотры выше обычного (медиана 20 Публикаций)">
+          <Seg<string> value={String(r.viralFactor)} onChange={(x) => set((v) => ({ ...v, viralFactor: Number(x) }))}
+            options={VIRAL_FACTORS.map((f) => [String(f), `×${String(f).replace(".", ",")}`])} />
+        </Row>
+      </div>
+    </section>
+  );
+}
+
+// ---------- Подборка идей
+
+function Ideas({ value: s, set }: { value: IdeasSettings; set: (fn: (v: IdeasSettings) => IdeasSettings) => void }) {
+  const [adding, setAdding] = useState<Topic | null>(null);
+  const up = (patch: Partial<IdeasSettings>) => set((v) => ({ ...v, ...patch }));
+  const upTopic = (id: string, patch: Partial<Topic>) => set((v) => ({ ...v, topics: v.topics.map((t) => (t.id === id ? { ...t, ...patch } : t)) }));
+  const words = searchWords(s.topics);
+  const num = (k: keyof IdeasSettings) => ({
+    value: String(s[k]),
+    inputMode: "numeric" as const,
+    onChange: (e: { target: { value: string } }) => up({ [k]: e.target.value } as Partial<IdeasSettings>),
+  });
+  const addTopic = () => {
+    if (!adding?.name.trim()) return;
+    const t = { ...adding, name: adding.name.trim(), ru: adding.ru.trim() || adding.name.trim(), id: `t${Date.now().toString(36)}` };
+    set((v) => ({ ...v, topics: [...v.topics, t] }));
+    setAdding(null);
+  };
+  return (
+    <section className="card stack" style={{ gap: 24 }}>
+      <div className="head-row">
+        <div>
+          <h2>Подборка идей</h2>
+          <div className="desc">Чужие ролики по Темам, которые выстрелили, и сценарии для нас. Пока только сохраняется — выпуски начнутся на этапе «идеи».</div>
+        </div>
+        <span className="sp" />
+        <Toggle label="Подборка идей" on={s.enabled} onChange={(enabled) => up({ enabled })} />
+      </div>
+      <div className="g2">
+        <Field label="Как часто" hint="раз в">
+          <Seg<string> value={String(s.everyDays)} onChange={(x) => up({ everyDays: Number(x) })}
+            options={IDEAS_EVERY.map((d) => [String(d), d === 7 ? "неделю" : `${d} дня`])} />
+        </Field>
+        <Field label="Время"><TimeInput label="Время Подборки" value={s.time} onChange={(time) => up({ time })} /></Field>
+      </div>
+      <div className="g2">
+        <Field label="Свежесть роликов" hint="вышли не раньше">
+          <Seg<string> value={String(s.freshDays)} onChange={(x) => up({ freshDays: Number(x) })} options={IDEAS_FRESH.map((d) => [String(d), `${d} дней`])} />
+        </Field>
+        <Field label="Минимум просмотров"><input type="text" className="num" style={{ width: 140 }} {...num("minViews")} /></Field>
+      </div>
+      <Field label="Темы" hint="нажмите, чтобы выключить на время">
+        <div className="chips">
+          {s.topics.map((t) => (
+            <span key={t.id} className={`chip ${t.enabled ? "" : "off"}`}>
+              <span className="tap" role="button" tabIndex={0} title={t.enabled ? "Выключить на время" : "Включить"}
+                onClick={() => upTopic(t.id, { enabled: !t.enabled })} onKeyDown={(e) => e.key === "Enter" && upTopic(t.id, { enabled: !t.enabled })}>{t.name}</span>
+              <button type="button" aria-label={`Удалить Тему ${t.name}`} onClick={() => set((v) => ({ ...v, topics: v.topics.filter((x) => x.id !== t.id) }))}>×</button>
+            </span>
+          ))}
+          {!adding && s.topics.length < LIMITS.topics && (
+            <button type="button" className="chip add" onClick={() => setAdding({ id: "", name: "", ru: "", kz: "", en: "", enabled: true })}>+ Тема</button>
+          )}
+        </div>
+      </Field>
+      {adding && (
+        <div className="topic-new">
+          <input type="text" autoFocus placeholder="Название Темы, например «чип-тюнинг»" value={adding.name} maxLength={LIMITS.topicName}
+            onChange={(e) => setAdding({ ...adding, name: e.target.value })} onKeyDown={(e) => e.key === "Enter" && addTopic()} />
+          <button type="button" className="btn p" onClick={addTopic} disabled={!adding.name.trim()}>Добавить</button>
+          <button type="button" className="btn" onClick={() => setAdding(null)}>Отмена</button>
+        </div>
+      )}
+      <Field label="Слова поиска" hint={`${words} из ${LIMITS.searchWords} во включённых Темах · каждое слово — отдельный запрос`}>
+        <div className="topics">
+          <div className="th"><span>Тема</span><span>RU</span><span>KZ</span><span>EN</span></div>
+          {s.topics.map((t) => (
+            <div className={`tr ${t.enabled ? "" : "off"}`} key={t.id}>
+              <input type="text" aria-label="Название" value={t.name} maxLength={LIMITS.topicName} onChange={(e) => upTopic(t.id, { name: e.target.value })} />
+              {(["ru", "kz", "en"] as const).map((l) => (
+                <input key={l} type="text" aria-label={`${t.name} ${l.toUpperCase()}`} placeholder={l.toUpperCase()} value={t[l]} maxLength={LIMITS.word}
+                  onChange={(e) => upTopic(t.id, { [l]: e.target.value })} />
+              ))}
+            </div>
+          ))}
+        </div>
+      </Field>
+      <details className="more">
+        <summary>Дополнительно: отбор и сборщики</summary>
+        <div className="g2" style={{ marginTop: 16 }}>
+          <Field label="Максимальная длина ролика" hint="секунд"><input type="text" className="num" {...num("maxDurationSec")} /></Field>
+          <Field label="Роликов на Тему в выпуске"><input type="text" className="num" {...num("perTopic")} /></Field>
+          <Field label="Роликов в выпуске, не больше"><input type="text" className="num" {...num("maxPerDigest")} /></Field>
+          <Field label="Результатов на слово" hint="с каждой Площадки"><input type="text" className="num" {...num("perWord")} /></Field>
+          <Field label="Сборщик TikTok" hint="актор Apify"><input type="text" value={s.actorTiktok} onChange={(e) => up({ actorTiktok: e.target.value })} /></Field>
+          <Field label="Сборщик Instagram" hint="актор Apify"><input type="text" value={s.actorInstagram} onChange={(e) => up({ actorInstagram: e.target.value })} /></Field>
+        </div>
+        <Row title="Запасной YouTube" hint="если TikTok или Instagram в этот раз не собрались">
+          <Toggle label="Запасной YouTube" on={s.youtubeFallback} onChange={(youtubeFallback) => up({ youtubeFallback })} />
+        </Row>
+      </details>
+    </section>
+  );
+}
+
+// ---------- Модели ИИ
+
+function Models({ value, set }: { value: ModelSettings; set: (fn: (v: ModelSettings) => ModelSettings) => void }) {
+  return (
+    <section className="card">
+      <h2>Модели ИИ</h2>
+      <div className="desc">Отдельно для каждой задачи, ★ — рекомендуемая · ≈ $2,4 в месяц на рекомендуемой связке, ≈ $6,3 если всё на gpt-6.2-sol</div>
+      <div style={{ marginTop: 12 }}>
+        {(Object.keys(MODEL_TASKS) as (keyof ModelSettings)[]).map((k) => (
+          <Row key={k} title={MODEL_TASKS[k][0]} hint={MODEL_TASKS[k][1]}>
+            <select aria-label={MODEL_TASKS[k][0]} value={value[k]} onChange={(e) => set((v) => ({ ...v, [k]: e.target.value }))}>
+              {MODEL_CHOICES[k].map((m, i) => <option key={m} value={m}>{m}{i === 0 ? " ★" : ""}</option>)}
+            </select>
+          </Row>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+// ---------- Хранение и копии
+
+function Storage({ value: s, set, admins, disk }: {
+  value: S["storage"]; set: (fn: (v: S["storage"]) => S["storage"]) => void; admins: Admin[]; disk: Loaded["disk"];
+}) {
+  const first = admins[0];
+  return (
+    <section className="card">
+      <h2>Хранение и копии</h2>
+      <div className="desc">
+        {disk ? <>На сервере свободно <span className="num" style={{ color: "var(--lime)" }}>{String(disk.freeGb).replace(".", ",")} ГБ</span> из {Math.round(disk.totalGb)}</> : "Свободное место узнать не удалось"}
+      </div>
+      <div style={{ marginTop: 12 }}>
+        <Row title="Удалять файлы Видео" hint="после «Завершено», «Отклонено», «Отозвано»; записи и тексты остаются">
+          <Seg<string> value={String(s.deleteAfterDays)} onChange={(x) => set((v) => ({ ...v, deleteAfterDays: Number(x) }))}
+            options={DELETE_AFTER.map((d) => [String(d), `${d} дней`])} />
+        </Row>
+        <Row title="Предупредить, когда места мало" hint="Уведомление Админам от мониторинга (проверка раз в 5 минут)">
+          <span className="unit">
+            <input type="text" inputMode="numeric" className="num" style={{ width: 70 }} aria-label="Порог, ГБ" value={String(s.lowDiskGb)}
+              onChange={(e) => set((v) => ({ ...v, lowDiskGb: e.target.value as unknown as number }))} />
+            ГБ
+          </span>
+        </Row>
+        <Row title="Резервная копия" hint="каждую ночь · 7 на сервере, 30 в Telegram · заработает в Части 9">
+          <button type="button" className="btn sm" disabled title="Часть 9 «Резервные копии и хранение»">Сделать сейчас</button>
+        </Row>
+        <Row title="Куда присылать копии" hint="личный чат Админа с ботом">
+          <select aria-label="Кому присылать копии" value={s.backupRecipientId ?? ""}
+            onChange={(e) => set((v) => ({ ...v, backupRecipientId: e.target.value ? Number(e.target.value) : null }))}>
+            <option value="">Первому Админу{first ? ` (${first.name})` : ""}</option>
+            {admins.map((a) => <option key={a.id} value={a.id}>{a.name}{a.telegramLinked ? "" : " — Telegram не привязан"}</option>)}
+          </select>
+        </Row>
+      </div>
+    </section>
+  );
+}
+
+// ---------- Мои уведомления (у каждого свои; Оператор видит этот блок на экране «Уведомления»)
+
+type NotifyView = { telegramLinked: boolean; events: { id: string; label: string; hint: string; telegram: boolean }[] };
+
+export function MyNotify() {
+  const { data, error, reload } = useApi<NotifyView>("/me/notify");
+  const [toast, show] = useToast();
+  const [err, setErr] = useState<string | null>(null);
+  const toggle = async (id: string, on: boolean, label: string) => {
+    setErr(null);
+    try {
+      await api("/me/notify", { prefs: { [id]: on } });
+      show(`${label}: Telegram ${on ? "включён" : "выключен"}`);
+      reload();
+    } catch (e) {
+      setErr(e instanceof ApiError ? e.message : "Сервер не отвечает");
+    }
+  };
+  return (
+    <section className="card">
+      <h2>Мои уведомления</h2>
+      <div className="desc">В панели приходят все. Отметьте, что дублировать в Telegram. Сохраняется сразу.</div>
+      {data && !data.telegramLinked && <div className="msg warn" style={{ marginTop: 12 }}>Telegram не привязан — сообщения бота приходить не будут.</div>}
+      <ErrorMsg error={err ?? error} />
+      <div style={{ marginTop: 12 }}>
+        {data?.events.map((e) => (
+          <Row key={e.id} title={e.label} hint={e.hint || undefined}>
+            <span className="dim" style={{ fontSize: 12 }}>Telegram</span>
+            <Toggle label={`${e.label}: Telegram`} on={e.telegram} onChange={(on) => toggle(e.id, on, e.label)} />
+          </Row>
+        ))}
+      </div>
+      {toast}
+    </section>
+  );
+}
