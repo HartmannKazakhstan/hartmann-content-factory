@@ -1,0 +1,49 @@
+# Секреты: ключи живут только у пользователя и в .env на сервере
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa*
+id_ed25519*
+secrets/
+credentials*.json
+client_secret*.json
+service-account*.json
+
+# Бэкапы и архивы
+*.tar
+*.tar.gz
+*.tgz
+*.zip
+*.7z
+*.bak
+*.sqlite
+*.sqlite3
+*.db
+backups/
+
+# Видео и медиа
+*.mp4
+*.mov
+*.mkv
+*.webm
+
+# Node / сборка
+node_modules/
+dist/
+build/
+coverage/
+.cache/
+*.log
+npm-debug.log*
+
+# Системное и редакторы
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+.claude/settings.local.json
