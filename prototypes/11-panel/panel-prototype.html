@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ПРОТОТИП — панель Контент-завода (тикет 11)</title>
+<!--
+  ПРОТОТИП, выбросить после решения. Тикет docs/wayfinder/tickets/11-prototype-panel-ux.md.
+  Вопрос: как выглядят ключевые экраны панели. Ничего не сохраняется, данные выдуманы.
+  Варианты ленты Видео и экрана Одобрения переключаются полосой внизу (?variant=A|B|C, стрелки ← →).
+-->
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;font:14px/1.45 system-ui,Segoe UI,Roboto,sans-serif;background:#f4f5f7;color:#1d2330}
+  a{color:#2457c5}
+  .top{display:flex;align-items:center;gap:16px;padding:10px 18px;background:#1d2330;color:#fff}
+  .top b{font-size:15px}
+  .top .sp{flex:1}
+  .top select{padding:4px 6px}
+  .proto{background:#ffd54a;color:#000;padding:2px 8px;border-radius:4px;font-size:12px;font-weight:600}
+  .wrap{display:flex;min-height:calc(100vh - 46px)}
+  nav{width:210px;background:#fff;border-right:1px solid #e1e4ea;padding:12px 0}
+  nav a{display:flex;justify-content:space-between;padding:9px 18px;color:#1d2330;text-decoration:none;cursor:pointer}
+  nav a.on{background:#e8eefc;font-weight:600;border-left:3px solid #2457c5;padding-left:15px}
+  nav .grp{padding:14px 18px 4px;font-size:11px;color:#8a93a5;text-transform:uppercase}
+  .badge{background:#d33;color:#fff;border-radius:10px;padding:0 7px;font-size:12px}
+  main{flex:1;padding:20px 26px 90px;max-width:1250px}
+  h1{font-size:20px;margin:0 0 14px}
+  h2{font-size:16px;margin:18px 0 8px}
+  .card{background:#fff;border:1px solid #e1e4ea;border-radius:8px;padding:14px;margin-bottom:12px}
+  .row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+  .muted{color:#7a8396;font-size:13px}
+  button{font:inherit;padding:6px 12px;border:1px solid #c7ccd6;background:#fff;border-radius:6px;cursor:pointer}
+  button.pri{background:#2457c5;color:#fff;border-color:#2457c5}
+  button.ok{background:#1f8f4e;color:#fff;border-color:#1f8f4e}
+  button.bad{background:#fff;color:#c42;border-color:#e0a59a}
+  button:disabled{opacity:.45;cursor:not-allowed}
+  input[type=text],input[type=password],input[type=number],input[type=time],textarea,select{font:inherit;padding:6px 8px;border:1px solid #c7ccd6;border-radius:6px;background:#fff}
+  textarea{width:100%;min-height:64px}
+  table{border-collapse:collapse;width:100%;background:#fff}
+  th,td{border-bottom:1px solid #eceef2;padding:8px 10px;text-align:left;vertical-align:top}
+  th{font-size:12px;color:#7a8396;font-weight:600;background:#fafbfc}
+  tr.click:hover{background:#f6f8fd;cursor:pointer}
+  .st{display:inline-block;padding:1px 8px;border-radius:10px;font-size:12px;white-space:nowrap}
+  .s-wait{background:#fff2cc;color:#8a6100}.s-ok{background:#d9f2e3;color:#16683a}.s-err{background:#fde0dc;color:#a52a1a}
+  .s-run{background:#dde8ff;color:#2048a0}.s-plan{background:#eef0f4;color:#4a5263}.s-off{background:#f1f1f1;color:#999}
+  .s-conn{background:#f3e1ff;color:#6b2a9b}
+  .pi{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:6px;font-size:11px;font-weight:700;color:#fff}
+  .thumb{width:72px;height:128px;background:linear-gradient(160deg,#39465e,#151b27);border-radius:6px;color:#fff;display:flex;align-items:center;justify-content:center;font-size:22px;flex:none}
+  .thumb.big{width:180px;height:320px;font-size:40px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:12px}
+  .kan{display:grid;grid-template-columns:repeat(5,1fr);gap:10px}
+  .kan .col{background:#e9ecf1;border-radius:8px;padding:8px;min-height:300px}
+  .kan .col h3{font-size:13px;margin:4px 4px 8px}
+  .kan .it{background:#fff;border-radius:6px;padding:8px;margin-bottom:8px;cursor:pointer;border:1px solid #dde1e8}
+  .tabs{display:flex;gap:4px;border-bottom:1px solid #e1e4ea;margin-bottom:12px;flex-wrap:wrap}
+  .tabs a{padding:8px 12px;cursor:pointer;border-bottom:2px solid transparent}
+  .tabs a.on{border-color:#2457c5;font-weight:600}
+  .chip{display:inline-flex;align-items:center;gap:4px;background:#eef0f4;border-radius:12px;padding:2px 10px;margin:2px;font-size:13px}
+  .chip x{cursor:pointer;color:#999}
+  .note{background:#fff8e1;border:1px solid #f1dc9a;border-radius:6px;padding:8px 10px;font-size:13px}
+  .lock{background:#f4f5f7;border:1px dashed #c7ccd6;border-radius:6px;padding:8px 10px;font-size:13px;color:#555}
+  .toast{position:fixed;top:60px;right:20px;background:#1d2330;color:#fff;padding:10px 14px;border-radius:8px;max-width:380px;box-shadow:0 6px 20px rgba(0,0,0,.25);z-index:50}
+  .switcher{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#111;color:#fff;border-radius:30px;padding:6px 8px;display:flex;align-items:center;gap:8px;box-shadow:0 8px 24px rgba(0,0,0,.35);z-index:60;font-size:13px}
+  .switcher button{background:#333;color:#fff;border:none;border-radius:20px;width:32px;height:32px;padding:0}
+  .switcher span{min-width:280px;text-align:center}
+  .unread{border-left:3px solid #2457c5}
+  .kv{display:grid;grid-template-columns:200px 1fr;gap:8px 14px;align-items:center}
+  .step{display:flex;gap:6px;margin-bottom:12px}
+  .step i{flex:1;height:5px;border-radius:3px;background:#dde1e8}
+  .step i.on{background:#2457c5}
+</style>
+</head>
+<body>
+<div class="top">
+  <b>Контент-завод</b><span class="proto">ПРОТОТИП · данные выдуманы, ничего не сохраняется</span>
+  <span class="sp"></span>
+  <label>Смотреть как: <select id="role">
+    <option value="admin">Админ</option>
+    <option value="op">Оператор Айдар</option>
+  </select></label>
+</div>
+<div class="wrap">
+  <nav id="nav"></nav>
+  <main id="main"></main>
+</div>
+<div class="switcher" id="sw">
+  <button id="prev" title="Предыдущий вариант (←)">‹</button>
+  <span id="swl"></span>
+  <button id="next" title="Следующий вариант (→)">›</button>
+</div>
+<script>
+// ---------- данные (в памяти) ----------
+const P = [
+  {k:'yt',n:'YouTube',c:'#e02b20',edit:true},
+  {k:'ig',n:'Instagram',c:'#c13584',edit:false},
+  {k:'tt',n:'TikTok',c:'#111',edit:false},
+  {k:'tg',n:'Telegram',c:'#2aa3df',edit:true},
+  {k:'fb',n:'Facebook',c:'#1877f2',edit:true},
+  {k:'th',n:'Threads',c:'#555',edit:false},
+];
+const PS = {
+  plan:['Запланирована','s-plan'], run:['Публикуется','s-run'], ok:['Вышла','s-ok'],
+  err:['Ошибка','s-err'], conn:['Ждёт подключения','s-conn'], cancel:['Отменена','s-off'], prop:['Предложено','s-plan']
+};
+const VS = {
+  draft:['Черновик','s-off'], texts:['Готовятся тексты','s-run'], wait:['Ждёт Одобрения','s-wait'],
+  rework:['На Доработке','s-wait'], ok:['Одобрено','s-ok'], accepted:['Принято','s-ok'], done:['Завершено','s-ok'],
+  rej:['Отклонено','s-err'], textserr:['Ошибка текстов','s-err'], recalled:['Отозвано','s-off']
+};
+function T(title,plat){
+  return {title, desc:`${title}. Hartmann Kazakhstan — оборудование для СТО. Пишите в директ, подскажем.`, tags:'#чиптюнинг #автосервис #hartmannkz'};
+}
+let V = [
+  {id:1,t:'Чип-тюнинг Camry 3.5: +40 л.с.',a:'Айдар',st:'wait',when:'Ближайший Слот',got:'21.12 10:12',comment:'Показал замер на стенде до/после',
+   pubs:{yt:'prop',ig:'prop',tt:'prop',tg:'prop',fb:'prop',th:'prop'},lang:'RU'},
+  {id:2,t:'Диагностика сканером Launch X431',a:'Ержан',st:'accepted',when:'Сейчас',got:'21.12 09:05',comment:'',
+   pubs:{yt:'ok',ig:'ok',tt:'run',tg:'ok',fb:'err',th:'conn'},lang:'RU'},
+  {id:3,t:'Обзор стенда развал-схождения',a:'Админ',st:'done',when:'20.12 19:00',got:'20.12 15:40',comment:'',
+   pubs:{yt:'ok',ig:'ok',tt:'ok',tg:'ok',fb:'ok',th:'ok'},lang:'оба'},
+  {id:4,t:'Замена масла в DSG7',a:'Айдар',st:'rework',when:'22.12 12:00',got:'20.12 18:20',comment:'Звук тихий — переснять с петличкой',
+   pubs:{yt:'prop',ig:'prop',tt:'prop',tg:'prop',fb:'off',th:'off'},lang:'RU'},
+  {id:5,t:'Тест OBD-адаптера за 5 000 ₸',a:'Ержан',st:'texts',when:'Ближайший Слот',got:'21.12 10:40',comment:'',
+   pubs:{yt:'prop',ig:'prop',tt:'prop',tg:'prop',fb:'prop',th:'prop'},lang:'KZ'},
+  {id:6,t:'(без названия) IMG_2211.mp4',a:'Айдар',st:'draft',when:'—',got:'21.12 10:55',comment:'',
+   pubs:{},lang:'RU'},
+  {id:7,t:'Прошивка ЭБУ через OBD — частые ошибки',a:'Ержан',st:'wait',when:'23.12 19:00',got:'21.12 08:30',comment:'Можно без TikTok',
+   pubs:{yt:'prop',ig:'prop',tt:'off',tg:'prop',fb:'prop',th:'prop'},lang:'RU'},
+];
+V.forEach(v=>{v.texts={};P.forEach(p=>v.texts[p.k]=T(v.t,p.k));v.time={};P.forEach(p=>v.time[p.k]=v.st==='done'?'20.12 19:00':v.st==='accepted'?'21.12 09:10':'Слот 22.12 12:00')});
+
+let NOTES = [
+  {t:'Ждёт Одобрения: «Чип-тюнинг Camry 3.5»',who:'admin',time:'10:13',u:true,v:1},
+  {t:'Ошибка Публикации: Facebook — «Диагностика сканером Launch» (3 попытки)',who:'both',time:'09:42',u:true,v:2},
+  {t:'Доступ к Threads истёк — Публикации ждут подключения',who:'admin',time:'09:10',u:true},
+  {t:'Публикация вышла: YouTube — «Диагностика сканером Launch»',who:'op',time:'09:11',u:false,v:2},
+  {t:'Готов Отчёт аналитики за 20.12',who:'admin',time:'09:00',u:false},
+  {t:'Возвращено на Доработку: «Замена масла в DSG7» — «Звук тихий»',who:'op',time:'вчера 19:02',u:false,v:4},
+  {t:'Доступ к Instagram истекает через 7 дней',who:'admin',time:'вчера 09:00',u:false},
+];
+const EVENTS = [
+  ['Видео получено, тексты готовы',false,true],['Ждёт Одобрения',true,false],['Одобрено / Отклонено / Доработка',false,true],
+  ['Публикация вышла',false,true],['Все Публикации Видео вышли',true,false],['Ошибка Публикации / текстов',true,true],
+  ['Доступ к Площадке истекает / истёк',true,false],['Готов Отчёт аналитики',true,false],['Готова Подборка идей',true,false],
+];
+let TGON = {}; EVENTS.forEach(e=>{TGON[e[0]]=e[1]});
+
+let PLAT = {}; P.forEach(p=>PLAT[p.k]={on:p.k!=='th'||true,conn:p.k==='th'?'истёк':(p.k==='ig'?'истекает 28.12':'подключено'),slots:p.k==='tg'?[]:['12:00','19:00'],lang:p.k==='yt'?'оба':'RU',instr:'Коротко, живым языком, без канцелярита. Первая строка — крючок.',tags:'#hartmannkz #автосервис',sign:'Hartmann Kazakhstan · +7 7xx xxx xx xx'});
+let OPS = [{n:'Айдар',mode:'после Одобрения',last:'сегодня'},{n:'Ержан',mode:'сразу',last:'вчера'}];
+let REPORT = {on:true,freq:'каждый день',time:'09:00'};
+let IDEAS = {on:true,n:3,time:'10:00',topics:['чип-тюнинг','диагностика','оборудование СТО','развал-схождение'],offT:['шиномонтаж']};
+let KEYS = [
+  {g:'ИИ',k:'OPENAI_API_KEY',n:'OpenAI — ключ API',set:'21.12.2026'},
+  {g:'Meta (Instagram, Facebook, Threads)',k:'META_APP_ID',n:'ID приложения Meta',set:'21.12.2026'},
+  {g:'Meta (Instagram, Facebook, Threads)',k:'META_APP_SECRET',n:'Секрет приложения Meta',set:null},
+  {g:'Google (YouTube)',k:'GOOGLE_CLIENT_ID',n:'OAuth Client ID',set:'21.12.2026'},
+  {g:'Google (YouTube)',k:'GOOGLE_CLIENT_SECRET',n:'OAuth Client Secret',set:null},
+  {g:'TikTok через Buffer',k:'BUFFER_TOKEN',n:'Токен Buffer',set:null},
+  {g:'Telegram',k:'TELEGRAM_BOT_TOKEN',n:'Токен бота',set:'21.12.2026'},
+  {g:'Telegram',k:'TELEGRAM_API_ID',n:'api_id (локальный Bot API)',set:null,restart:true},
+  {g:'Telegram',k:'TELEGRAM_API_HASH',n:'api_hash (локальный Bot API)',set:null,restart:true},
+  {g:'Подборка идей',k:'APIFY_TOKEN',n:'Токен Apify (сборщик TikTok/Instagram)',set:null},
+];
+let JOURNAL = [
+  ['21.12 10:20','Админ','Сохранил ключ OPENAI_API_KEY'],['21.12 09:12','Админ','Одобрил «Диагностика сканером Launch»'],
+  ['21.12 09:01','Админ','Вход в панель (Алматы, Chrome)'],['20.12 19:02','Админ','Вернул на Доработку «Замена масла в DSG7»'],
+];
+
+// ---------- состояние экрана ----------
+const VARIANTS = ['A','B','C'];
+const VNAME = {
+  A:'Таблица: Видео × Площадки / Одобрение — видео слева, вкладки справа',
+  B:'Карточки / Одобрение — всё на одной странице',
+  C:'Доска по статусам / Одобрение — по шагам',
+};
+let S = {
+  scr:'videos', role:'admin', vid:null, tab:'plat', atab:'yt', step:0,
+  variant: (new URLSearchParams(location.search).get('variant')||'A').toUpperCase()
+};
+if(!VARIANTS.includes(S.variant)) S.variant='A';
+
+const $ = s=>document.querySelector(s);
+const esc = s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const pi = p=>`<span class="pi" style="background:${p.c}" title="${p.n}">${p.n.slice(0,2)}</span>`;
+const pst = s=> s==='off'||!s ? '<span class="st s-off">не выбрана</span>' : `<span class="st ${PS[s][1]}">${PS[s][0]}</span>`;
+const vst = s=>`<span class="st ${VS[s][1]}">${VS[s][0]}</span>`;
+function toast(m){const d=document.createElement('div');d.className='toast';d.innerHTML=m;document.body.appendChild(d);setTimeout(()=>d.remove(),4200)}
+const isA = ()=>S.role==='admin';
+const myV = ()=> isA()? V : V.filter(v=>v.a==='Айдар');
+const waitV = ()=> V.filter(v=>v.st==='wait');
+function go(scr,extra={}){Object.assign(S,{scr},extra);render()}
+
+// ---------- навигация ----------
+function nav(){
+  const n = NOTES.filter(x=>x.u && (x.who==='both'|| (isA()?x.who==='admin':x.who==='op'))).length;
+  const items = [['videos', isA()?'Все Видео':'Мои Видео']];
+  if(isA()) items.push(['approve','Одобрение',waitV().length]);
+  items.push(['notes','Уведомления',n]);
+  let h = items.map(([k,t,b])=>`<a class="${S.scr===k?'on':''}" onclick="go('${k}',{vid:null})"><span>${t}</span>${b?`<span class="badge">${b}</span>`:''}</a>`).join('');
+  if(isA()){
+    h += `<div class="grp">Настройки</div>`;
+    h += [['set','Настройки'],['keys','Ключи 🔒'],['journal','Журнал действий']].map(([k,t])=>`<a class="${S.scr===k?'on':''}" onclick="go('${k}')"><span>${t}</span></a>`).join('');
+  }
+  h += `<div class="grp">Аккаунт</div><a onclick="toast('Вход: логин и пароль; Админам — код в Telegram. «Выйти на всех устройствах» — здесь.')"><span>Мои входы</span></a>`;
+  $('#nav').innerHTML = h;
+}
+
+// ---------- лента Видео ----------
+function videos(){
+  const list = myV();
+  let h = `<h1>${isA()?'Все Видео':'Мои Видео'}</h1>
+  <div class="row" style="margin-bottom:12px"><input type="text" placeholder="Поиск по названию"> <select><option>Все статусы</option>${Object.values(VS).map(x=>`<option>${x[0]}</option>`).join('')}</select>
+  ${isA()?'<select><option>Все Операторы</option><option>Айдар</option><option>Ержан</option></select>':''}
+  <span class="muted">Новые Видео приходят только через Telegram-бота.</span></div>`;
+  if(S.variant==='A'){
+    h += `<table><tr><th>Видео</th><th>Статус</th>${P.map(p=>`<th style="text-align:center">${pi(p)}</th>`).join('')}<th>Выход</th></tr>`;
+    h += list.map(v=>`<tr class="click" onclick="go('video',{vid:${v.id}})"><td><b>${esc(v.t)}</b><div class="muted">${v.a} · ${v.got}</div></td><td>${vst(v.st)}</td>
+      ${P.map(p=>`<td style="text-align:center">${cell(v.pubs[p.k])}</td>`).join('')}<td class="muted">${v.when}</td></tr>`).join('');
+    h += `</table><p class="muted">Значки: ✅ вышла · ⏳ запланирована/предложена · 🔄 публикуется · ❌ ошибка · 🔌 ждёт подключения · — не выбрана</p>`;
+  } else if(S.variant==='B'){
+    h += `<div class="grid">`+list.map(v=>`<div class="card row" style="align-items:flex-start;cursor:pointer" onclick="go('video',{vid:${v.id}})">
+      <div class="thumb">▶</div><div style="flex:1"><b>${esc(v.t)}</b><div class="muted">${v.a} · получено ${v.got}</div>
+      <div style="margin:6px 0">${vst(v.st)} <span class="muted">выход: ${v.when}</span></div>
+      <div>${P.filter(p=>v.pubs[p.k]&&v.pubs[p.k]!=='off').map(p=>`<div class="row" style="gap:6px;margin:3px 0">${pi(p)} ${pst(v.pubs[p.k])}</div>`).join('')||'<span class="muted">Площадки ещё не выбраны</span>'}</div>
+      ${v.st==='wait'&&isA()?`<div style="margin-top:8px"><button class="pri" onclick="event.stopPropagation();go('approve',{vid:${v.id}})">Открыть Одобрение</button></div>`:''}
+      </div></div>`).join('')+`</div>`;
+  } else {
+    const cols = [['Черновики и тексты',['draft','texts','textserr']],['Ждут Одобрения',['wait']],['На Доработке',['rework']],['Выходят',['ok','accepted']],['Готово',['done','rej','recalled']]];
+    h += `<div class="kan">`+cols.map(([t,ss])=>{const it=list.filter(v=>ss.includes(v.st));return `<div class="col"><h3>${t} (${it.length})</h3>${it.map(v=>`<div class="it" onclick="go('video',{vid:${v.id}})"><b>${esc(v.t)}</b><div class="muted">${v.a} · ${v.when}</div><div style="margin-top:4px">${P.map(p=>`<span title="${p.n}: ${v.pubs[p.k]?PS[v.pubs[p.k]]?.[0]||'не выбрана':'—'}">${cell(v.pubs[p.k])}</span>`).join(' ')}</div></div>`).join('')}</div>`}).join('')+`</div>`;
+  }
+  return h;
+}
+function cell(s){return {ok:'✅',plan:'⏳',prop:'⏳',run:'🔄',err:'❌',conn:'🔌',cancel:'⊘'}[s]||'<span class="muted">—</span>'}
+
+// ---------- карточка Видео ----------
+function canEdit(v,p){
+  const s=v.pubs[p.k];
+  if(isA()) return s==='ok'?p.edit:!['cancel','off',undefined].includes(s);
+  if(v.a!=='Айдар') return false;
+  return ['wait','texts','rework'].includes(v.st) || (OPS[0].mode==='сразу' && s!=='ok');
+}
+function video(){
+  const v=V.find(x=>x.id===S.vid);
+  let h=`<a onclick="go('videos')">← к списку</a><h1 style="margin-top:8px">${esc(v.t)}</h1>
+  <div class="row" style="align-items:flex-start"><div class="thumb big">▶</div><div style="flex:1;min-width:320px">
+  <div class="card"><div class="kv"><span class="muted">Статус</span><span>${vst(v.st)}</span><span class="muted">Прислал</span><span>${v.a}, ${v.got}</span>
+  <span class="muted">Комментарий</span><span>${esc(v.comment)||'—'}</span><span class="muted">Время выхода</span><span>${v.when}</span>
+  <span class="muted">Язык</span><span>${v.lang} <a onclick="toast('Язык меняется для этого Видео, тексты перепишутся.')">сменить</a></span>
+  <span class="muted">Файл</span><span>версия 1 · <a onclick="toast('Новый файл заменит этот в том же Видео; старый останется в истории. Можно и ответом боту.')">Заменить файл</a></span></div></div>
+  ${v.st==='wait'&&isA()?`<button class="pri" onclick="go('approve',{vid:${v.id}})">Открыть Одобрение</button>`:''}
+  ${!isA()&&['wait','texts'].includes(v.st)?`<button class="bad" onclick="toast('Видео отозвано (прототип).')">Отозвать Видео</button>`:''}
+  ${isA()&&v.st==='draft'?`<button class="bad">Удалить черновик</button>`:''}
+  </div></div><h2>Публикации</h2>`;
+  if(!Object.keys(v.pubs).length) return h+'<div class="lock">Оператор ещё не закончил выбор в боте. Через 30 минут бот напомнит.</div>';
+  h+=P.filter(p=>v.pubs[p.k]&&v.pubs[p.k]!=='off').map(p=>{
+    const s=v.pubs[p.k], e=canEdit(v,p), tx=v.texts[p.k];
+    return `<div class="card"><div class="row">${pi(p)}<b>${p.n}</b>${pst(s)}<span class="muted">${s==='ok'?'вышла '+v.time[p.k]+' · <a href="#" onclick="return false">открыть на Площадке ↗</a>':v.time[p.k]}</span><span style="flex:1"></span>
+      ${s==='err'&&isA()?'<button onclick="toast(\'Повтор запущен\')">Повторить</button>':''}
+      ${s==='conn'&&isA()?'<button onclick="go(\'set\',{tab:\'plat\'})">Подключить Площадку</button>':''}
+      ${['plan','prop'].includes(s)&&e?'<button>Перенести</button> <button class="bad">Отменить</button>':''}</div>
+      ${s==='err'?'<div class="note" style="margin-top:8px">3 попытки за 30 минут не удались: «Facebook: токен страницы недействителен». Остальные Публикации не затронуты.</div>':''}
+      <div style="margin-top:10px">${e?`<input type="text" value="${esc(tx.title)}" style="width:100%;margin-bottom:6px"><textarea>${esc(tx.desc)}</textarea><input type="text" value="${esc(tx.tags)}" style="width:100%;margin-top:6px">
+      <div class="row" style="margin-top:6px"><button class="pri" onclick="toast('${s==='ok'?'Текст обновлён на '+p.n+' (прототип). Запись в Журнал действий.':'Сохранено'}')">${s==='ok'?'Обновить на '+p.n:'Сохранить'}</button><button onclick="toast('ИИ перепишет текст для ${p.n}')">Переписать ИИ</button></div>`
+      :`<div><b>${esc(tx.title)}</b></div><div>${esc(tx.desc)}</div><div class="muted">${esc(tx.tags)}</div>${s==='ok'&&!p.edit?`<div class="lock" style="margin-top:8px">Исправить вышедший текст можно только в приложении ${p.n} — API этого не позволяет.</div>`:(!isA()?'<div class="lock" style="margin-top:8px">Править уже нельзя: Видео одобрено.</div>':'')}`}</div></div>`;
+  }).join('');
+  return h;
+}
+
+// ---------- Одобрение ----------
+function approve(){
+  const q=waitV();
+  if(!q.length) return `<h1>Одобрение</h1><div class="card">Очередь пуста 🎉</div>`;
+  const v=V.find(x=>x.id===S.vid&&x.st==='wait')||q[0]; S.vid=v.id;
+  let h=`<h1>Одобрение <span class="muted">(${q.length} в очереди)</span></h1>
+  <div class="row" style="margin-bottom:12px">${q.map(x=>`<button class="${x.id===v.id?'pri':''}" onclick="go('approve',{vid:${x.id},step:0})">${esc(x.t.slice(0,28))}…</button>`).join('')}</div>`;
+  const chosen=P.filter(p=>v.pubs[p.k]&&v.pubs[p.k]!=='off');
+  const head=`<div class="card"><b>${esc(v.t)}</b> <span class="muted">— ${v.a}, ${v.got}. Комментарий: «${esc(v.comment)||'—'}»</span>
+   <div class="row" style="margin-top:8px"><span class="muted">Предложение Оператора:</span>${P.map(p=>`<label class="row" style="gap:4px"><input type="checkbox" ${v.pubs[p.k]&&v.pubs[p.k]!=='off'?'checked':''} onchange="tog(${v.id},'${p.k}',this.checked)">${p.n}</label>`).join('')}</div>
+   <div class="row" style="margin-top:8px"><span class="muted">Когда:</span><select><option ${v.when==='Ближайший Слот'?'selected':''}>Ближайший Слот</option><option>Сейчас (сразу после Одобрения)</option><option ${v.when.match(/\d/)?'selected':''}>Дата и время: ${v.when.match(/\d/)?v.when:'…'}</option></select></div></div>`;
+  const acts=`<div class="row" style="margin-top:12px"><button class="ok" onclick="decide(${v.id},'ok')">Одобрить</button><button onclick="decide(${v.id},'rework')">Вернуть на Доработку…</button><button class="bad" onclick="decide(${v.id},'rej')">Отклонить…</button></div>`;
+  const editor=p=>{const t=v.texts[p.k];return `<div class="row" style="margin-bottom:6px">${pi(p)}<b>${p.n}</b><span class="muted">язык ${PLAT[p.k].lang}</span><span style="flex:1"></span><button onclick="toast('ИИ перепишет текст для ${p.n}')">Переписать ИИ</button></div>
+    <input type="text" value="${esc(t.title)}" style="width:100%;margin-bottom:6px"><textarea>${esc(t.desc)}</textarea><input type="text" value="${esc(t.tags)}" style="width:100%;margin-top:6px"><div class="muted" style="margin-top:4px">+ постоянные хештеги и подпись Площадки добавятся сами</div>`};
+  if(S.variant==='A'){
+    if(!chosen.find(p=>p.k===S.atab)) S.atab=chosen[0]?.k;
+    h+=head+`<div class="row" style="align-items:flex-start"><div class="thumb big">▶</div><div class="card" style="flex:1">
+      <div class="tabs">${chosen.map(p=>`<a class="${S.atab===p.k?'on':''}" onclick="S.atab='${p.k}';render()">${p.n}</a>`).join('')}</div>
+      ${chosen.length?editor(P.find(p=>p.k===S.atab)):'Площадки не выбраны'}</div></div>`+acts;
+  } else if(S.variant==='B'){
+    h+=`<div class="row" style="align-items:flex-start"><div style="position:sticky;top:10px"><div class="thumb big">▶</div></div><div style="flex:1">`+head+chosen.map(p=>`<div class="card">${editor(p)}</div>`).join('')+acts+`</div></div>`;
+  } else {
+    const steps=chosen.length+1, st=Math.min(S.step,steps-1);
+    h+=`<div class="step">${Array.from({length:steps},(_,i)=>`<i class="${i<=st?'on':''}"></i>`).join('')}</div>`;
+    if(st===0) h+=`<div class="row" style="align-items:flex-start"><div class="thumb big">▶</div><div style="flex:1">${head}<p class="muted">Шаг 1 из ${steps}: проверьте Площадки и время. Дальше — текст каждой Площадки по очереди.</p><button class="pri" onclick="S.step=1;render()">Дальше: тексты →</button></div></div>`;
+    else { const p=chosen[st-1]; h+=`<div class="card">${editor(p)}</div><div class="row"><button onclick="S.step=${st-1};render()">← Назад</button>${st<steps-1?`<button class="pri" onclick="S.step=${st+1};render()">Дальше: ${chosen[st].n} →</button>`:''}<span class="muted">Шаг ${st+1} из ${steps}</span></div>${st===steps-1?acts:''}`; }
+  }
+  return h;
+}
+function tog(id,k,on){const v=V.find(x=>x.id===id);v.pubs[k]=on?'prop':'off';render()}
+function decide(id,what){
+  const v=V.find(x=>x.id===id);
+  if(what==='ok'){v.st='ok';P.forEach(p=>{if(v.pubs[p.k]==='prop')v.pubs[p.k]='plan'});toast('Одобрено. Слоты заняты, Оператору ушло Уведомление.')}
+  if(what==='rework'){const c=prompt('Комментарий для Оператора (что переделать):','');if(c===null)return;v.st='rework';toast('Возвращено на Доработку. Оператор пришлёт новый файл ответом боту.')}
+  if(what==='rej'){const c=prompt('Причина (необязательно):','');if(c===null)return;v.st='rej';toast('Отклонено. Видео осталось в ленте.')}
+  S.step=0;S.vid=null;render();
+}
+
+// ---------- Уведомления ----------
+function notes(){
+  const mine=NOTES.filter(x=>x.who==='both'||(isA()?x.who==='admin':x.who==='op'));
+  let h=`<h1>Уведомления</h1><div class="row" style="margin-bottom:10px"><button onclick="NOTES.forEach(n=>n.u=false);render()">Отметить все прочитанными</button></div>`;
+  h+=mine.map(n=>`<div class="card ${n.u?'unread':''} row" style="cursor:pointer" onclick="${n.v?`go('video',{vid:${n.v}})`:''}"><span style="flex:1">${n.u?'<b>':''}${esc(n.t)}${n.u?'</b>':''}</span><span class="muted">${n.time}</span></div>`).join('');
+  h+=`<h2>Что дублировать мне в Telegram</h2><p class="muted">В панели видны все Уведомления всегда. Галочки — только для Telegram, у каждого свои.</p>
+  <table><tr><th>Событие</th><th>В Telegram</th></tr>${EVENTS.filter(e=>isA()?e[1]:e[2]).map(e=>`<tr><td>${e[0]}</td><td><input type="checkbox" ${TGON[e[0]]||(!isA()&&e[2])?'checked':''} onchange="TGON['${e[0]}']=this.checked"></td></tr>`).join('')}</table>`;
+  return h;
+}
+
+// ---------- Настройки ----------
+function settings(){
+  const tabs=[['plat','Площадки'],['ops','Операторы и Режим публикации'],['rep','Отчёт аналитики'],['ideas','Подборка идей'],['ai','Модели ИИ'],['store','Хранение и копии']];
+  let h=`<h1>Настройки</h1><div class="tabs">${tabs.map(([k,t])=>`<a class="${S.tab===k?'on':''}" onclick="S.tab='${k}';render()">${t}</a>`).join('')}</div>`;
+  if(S.tab==='plat') h+=P.map(p=>{const c=PLAT[p.k];return `<div class="card"><div class="row">${pi(p)}<b>${p.n}</b>
+    <label class="row" style="gap:4px"><input type="checkbox" ${c.on?'checked':''} onchange="PLAT['${p.k}'].on=this.checked">включена</label>
+    <span class="st ${c.conn==='подключено'?'s-ok':c.conn==='истёк'?'s-err':'s-wait'}">${c.conn==='истёк'?'доступ истёк':c.conn}</span>
+    <button onclick="toast('Откроется вход ${p.k==='tt'?'в Buffer':'на '+p.n}; после него токен сам запишется в .env (с копией файла).')">${c.conn==='подключено'?'Переподключить':'Подключить'}</button>
+    ${p.k==='tt'?'<span class="muted">через Buffer</span>':''}</div>
+    <div class="kv" style="margin-top:10px"><span class="muted">Слоты (часы выхода)</span><span>${c.slots.map(s=>`<span class="chip">${s} <x onclick="PLAT['${p.k}'].slots=PLAT['${p.k}'].slots.filter(z=>z!=='${s}');render()">×</x></span>`).join('')||'<span class="muted">нет — выходит сразу</span>'} <input type="time" id="sl-${p.k}"> <button onclick="addSlot('${p.k}')">+ Слот</button></span>
+    <span class="muted">Язык</span><span>${['RU','KZ','оба'].map(l=>`<label><input type="radio" name="l-${p.k}" ${c.lang===l?'checked':''} onchange="PLAT['${p.k}'].lang='${l}'"> ${l}</label>`).join(' ')}${p.k==='yt'?' <span class="muted">(при «оба»: заголовок RU, описание на двух языках)</span>':''}</span>
+    <span class="muted">Инструкция для ИИ</span><textarea>${esc(c.instr)}</textarea>
+    <span class="muted">Постоянные хештеги</span><input type="text" value="${esc(c.tags)}">
+    <span class="muted">Постоянная подпись</span><input type="text" value="${esc(c.sign)}"></div></div>`}).join('');
+  if(S.tab==='ops') h+=`<table><tr><th>Оператор</th><th>Режим публикации</th><th>Последний вход</th><th></th></tr>${OPS.map((o,i)=>`<tr><td>${o.n}</td><td><select onchange="OPS[${i}].mode=this.value">${['после Одобрения','сразу'].map(m=>`<option ${o.mode===m?'selected':''}>${m}</option>`).join('')}</select></td><td class="muted">${o.last}</td><td><button onclick="toast('Сброс пароля: бот пришлёт ${o.n} ссылку на 15 минут; входы завершены.')">Сбросить пароль</button> <button class="bad" onclick="OPS.splice(${i},1);render()">Удалить</button></td></tr>`).join('')}</table>
+    <div class="card" style="margin-top:12px"><b>Пригласить Оператора</b><p class="muted">Одноразовая ссылка: человек открывает её в Telegram и становится Оператором (Режим — «после Одобрения»). Затем бот пришлёт ему ссылку для создания входа в панель.</p><button class="pri" onclick="toast('t.me/hartmann_content_bot?start=inv_8f3k2a — скопировано (прототип)')">Создать Приглашение</button></div>
+    <div class="note">«Сразу» — выбор Оператора выполняется без Админа. «После Одобрения» — выбор Оператора становится предложением, Админ одобряет. Видео Админа выходят без Одобрения.</div>`;
+  if(S.tab==='rep') h+=`<div class="card kv"><span class="muted">Отчёт включён</span><input type="checkbox" ${REPORT.on?'checked':''}>
+    <span class="muted">Частота</span><select><option>каждый день</option><option>по будням</option><option>раз в неделю — понедельник</option></select>
+    <span class="muted">Время (Астана)</span><input type="time" value="${REPORT.time}"><span class="muted">Куда</span><span>панель + Telegram тем, кто отметил «Готов Отчёт»</span></div>
+    <div class="lock">Что внутри Отчёта — ещё не решено (отдельный пункт карты). Здесь только расписание.</div>`;
+  if(S.tab==='ideas') h+=`<div class="card kv"><span class="muted">Подборка включена</span><input type="checkbox" ${IDEAS.on?'checked':''}>
+    <span class="muted">Раз в N дней</span><input type="number" value="${IDEAS.n}" min="1" style="width:80px"><span class="muted">Время</span><input type="time" value="${IDEAS.time}">
+    <span class="muted">Темы</span><span>${IDEAS.topics.map(t=>`<span class="chip">${t} <x onclick="IDEAS.topics=IDEAS.topics.filter(z=>z!=='${t}');render()">×</x></span>`).join('')}${IDEAS.offT.map(t=>`<span class="chip" style="opacity:.5">${t} (выкл)</span>`).join('')} <input type="text" id="nt" placeholder="новая Тема"> <button onclick="const v=$('#nt').value.trim();if(v){IDEAS.topics.push(v);render()}">+ Тема</button></span></div>`;
+  if(S.tab==='ai') h+=`<div class="card kv">${[['Расшифровка видео','gpt-transcribe'],['Тексты публикаций','gpt-6-luna'],['Отчёт аналитики','gpt-6-luna'],['Подборка идей','gpt-6.2-sol']].map(([t,m])=>`<span class="muted">${t}</span><select><option>${m}</option><option>gpt-6-luna</option><option>gpt-6.2-sol</option></select>`).join('')}</div>`;
+  if(S.tab==='store') h+=`<div class="card kv"><span class="muted">Удалять файлы Видео через</span><span><input type="number" value="30" style="width:80px"> дней после Завершено / Отклонено / Отозвано</span>
+    <span class="muted">Свободно на диске</span><span>31,4 ГБ (Уведомление при &lt; 5 ГБ)</span><span class="muted">Резервная копия</span><span>каждую ночь в 03:00 · последняя: сегодня 03:00, цела ✅</span>
+    <span class="muted">Куда слать копию</span><select><option>личный чат первого Админа</option><option>закрытый канал…</option></select></div>`;
+  return h;
+}
+function addSlot(k){const v=$('#sl-'+k).value;if(v){PLAT[k].slots.push(v);PLAT[k].slots.sort();render()}}
+
+// ---------- Ключи ----------
+function keys(){
+  let h=`<h1>Ключи 🔒</h1><div class="note" style="margin-bottom:12px">Только для Админа. Значение после сохранения <b>не показывается</b> никому — видно только «задан / не задан» и дату. Перед каждой записью сервис делает копию <code>.env</code>; каждое сохранение попадает в Журнал действий.</div>`;
+  let g='';
+  KEYS.forEach((k,i)=>{
+    if(k.g!==g){if(g)h+='</table>';g=k.g;h+=`<h2>${g}</h2><table><tr><th style="width:280px">Ключ</th><th style="width:200px">Состояние</th><th>Новое значение</th></tr>`;}
+    h+=`<tr><td><b>${k.n}</b><div class="muted"><code>${k.k}</code></div></td>
+      <td>${k.set?`<span class="st s-ok">задан</span> <span class="muted">${k.set}</span>`:'<span class="st s-err">не задан</span>'}</td>
+      <td><div class="row"><input type="password" id="k${i}" placeholder="${k.set?'вставьте, чтобы заменить':'вставьте значение'}" style="width:300px" autocomplete="off">
+      <button class="pri" onclick="saveKey(${i})">${k.set?'Заменить':'Сохранить'}</button>${k.set?` <button class="bad" onclick="if(confirm('Удалить ${k.k}? Связанные функции перестанут работать.')){KEYS[${i}].set=null;render()}">Удалить</button>`:''}</div>
+      ${k.restart?'<div class="muted">после сохранения перезапустится служба telegram-bot-api (около 5 секунд)</div>':''}</td></tr>`;
+  });
+  h+='</table><p class="muted">Токены доступа к Площадкам здесь не вводятся: их сервис получает сам по кнопке «Подключить» в Настройках → Площадки и сам продлевает.</p>';
+  return h;
+}
+function saveKey(i){
+  const el=$('#k'+i); if(!el.value.trim()){toast('Вставьте значение');return}
+  el.value=''; KEYS[i].set='сегодня '+new Date().toTimeString().slice(0,5);
+  JOURNAL.unshift(['сейчас','Админ','Сохранил ключ '+KEYS[i].k]);
+  toast(`Сохранено: <b>${KEYS[i].k}</b>. Копия .env сделана.${KEYS[i].restart?' Служба telegram-bot-api перезапущена ✅':''}`); render();
+}
+
+function journal(){
+  return `<h1>Журнал действий</h1><p class="muted">Видят только Админы, хранится 1 год.</p><table><tr><th>Когда</th><th>Кто</th><th>Что</th></tr>${JOURNAL.map(j=>`<tr><td class="muted">${j[0]}</td><td>${j[1]}</td><td>${esc(j[2])}</td></tr>`).join('')}</table>`;
+}
+
+// ---------- отрисовка и переключатель вариантов ----------
+function render(){
+  if(!isA() && ['approve','set','keys','journal'].includes(S.scr)) S.scr='videos';
+  nav();
+  $('#main').innerHTML = ({videos,video,approve,notes,set:settings,keys,journal})[S.scr]();
+  const affects = ['videos','approve'].includes(S.scr);
+  $('#swl').innerHTML = `Вариант <b>${S.variant}</b> — ${VNAME[S.variant]}${affects?'':' <span style="opacity:.6">(на этом экране вариант не влияет)</span>'}`;
+}
+function setVariant(d){
+  const i=(VARIANTS.indexOf(S.variant)+d+VARIANTS.length)%VARIANTS.length; S.variant=VARIANTS[i]; S.step=0;
+  const u=new URL(location.href); u.searchParams.set('variant',S.variant); history.replaceState(null,'',u); render();
+}
+$('#prev').onclick=()=>setVariant(-1); $('#next').onclick=()=>setVariant(1);
+document.addEventListener('keydown',e=>{
+  if(e.target.closest('input,textarea,select,[contenteditable]'))return;
+  if(e.key==='ArrowLeft')setVariant(-1); if(e.key==='ArrowRight')setVariant(1);
+});
+$('#role').onchange=e=>{S.role=e.target.value;render()};
+render();
+</script>
+</body>
+</html>
