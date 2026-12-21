@@ -38,10 +38,10 @@
 | 13 | [DNS-запись для content.mydash.asia](docs/wayfinder/tickets/13-task-dns-content-subdomain.md) | task | ✅ закрыт | — |
 | 14 | [Правка вышедших Публикаций через API Площадок](docs/wayfinder/tickets/14-research-edit-published-posts.md) | research | ✅ закрыт | — |
 | 15 | [Безопасность и вход в панель](docs/wayfinder/tickets/15-grilling-security-access.md) | grilling | ✅ закрыт | 10 |
-| 16 | [Подготовка сервера под сервис](docs/wayfinder/tickets/16-task-server-prep.md) | task | 🔄 в работе | 15 |
+| 16 | [Подготовка сервера под сервис](docs/wayfinder/tickets/16-task-server-prep.md) | task | ✅ закрыт | 15 |
 | 17 | [Закрыть вход по паролю в SSH](docs/wayfinder/tickets/17-task-ssh-hardening.md) | task | ⏳ открыт | — |
 
-Итого: 14 закрыто, 2 в работе, 1 открыт.
+Итого: 15 закрыто, 1 в работе, 1 открыт.
 
 ## Секреты
 
