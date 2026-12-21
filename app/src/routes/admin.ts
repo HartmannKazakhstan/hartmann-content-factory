@@ -3,6 +3,7 @@ import type { FastifyInstance } from "fastify";
 import { listAudit } from "../services/audit.ts";
 import type { Ctx } from "../services/context.ts";
 import { checkGroup, listKeys, saveKey } from "../services/keys.ts";
+import { monitorView } from "../services/monitor.ts";
 import {
   UserError,
   activePeople,
@@ -83,6 +84,9 @@ export function adminRoutes(app: FastifyInstance, ctx: Ctx) {
   app.post("/api/keys/check/:group", opts, async (req) =>
     checkGroup(ctx, req.person!, (req.params as { group: string }).group, req.ip),
   );
+
+  // ---- Состояние сервера (мониторинг, тикет 24)
+  app.get("/api/monitor", opts, async () => monitorView(ctx));
 
   // ---- Журнал действий
   app.get("/api/journal", opts, async (req) => {

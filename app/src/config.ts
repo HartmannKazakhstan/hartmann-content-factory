@@ -24,6 +24,12 @@ export type Config = {
   telegramApiUrl: string;
   /** Команда перезапуска telegram-bot-api после записи TELEGRAM_API_ID/HASH (задаётся в тикете 24). */
   botRestartCmd: string;
+  /** Адрес локального telegram-bot-api для мониторинга (тикет 16): работает ли он. */
+  botApiLocalUrl: string;
+  /** Мониторинг служб, памяти и диска (тикет 24). Только на Linux-сервере; MONITOR=0 — выключить. */
+  monitor: boolean;
+  /** Почта для вопросов на страницах /privacy и /terms (необязательно). */
+  contactEmail: string;
 };
 
 declare const __BUILD_ID__: string | undefined;
@@ -49,5 +55,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     telegramFake: env.TELEGRAM_FAKE === "1",
     telegramApiUrl: (env.TELEGRAM_BOT_API_URL ?? "https://api.telegram.org").replace(/\/+$/, ""),
     botRestartCmd: env.BOT_API_RESTART_CMD ?? "",
+    botApiLocalUrl: (env.BOT_API_LOCAL_URL ?? "http://127.0.0.1:8081").replace(/\/+$/, ""),
+    monitor: env.MONITOR ? env.MONITOR !== "0" : process.platform === "linux",
+    contactEmail: env.CONTACT_EMAIL ?? "",
   };
 }

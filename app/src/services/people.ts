@@ -84,12 +84,12 @@ export function setupDone(ctx: Ctx): boolean {
 }
 
 /** Уведомление Админам: в панели всегда, в Telegram — сразу (галочки по событиям — Часть 8). */
-export async function notifyAdmins(ctx: Ctx, kind: string, title: string, body: string): Promise<void> {
+export async function notifyAdmins(ctx: Ctx, kind: string, title: string, body: string, icon = "⚠️"): Promise<void> {
   for (const a of admins(ctx)) {
     ctx.db
       .prepare("INSERT INTO notifications (person_id, kind, title, body, created_at) VALUES (?, ?, ?, ?, ?)")
       .run(a.id, kind, title, body, iso(ctx.now()));
-    if (a.telegram_id) await ctx.telegram.sendMessage(a.telegram_id, `⚠️ ${title}\n${body}`);
+    if (a.telegram_id) await ctx.telegram.sendMessage(a.telegram_id, `${icon} ${title}\n${body}`);
   }
 }
 

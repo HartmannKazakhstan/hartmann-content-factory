@@ -110,4 +110,19 @@ export const migrations: Migration[] = [
       );
     `,
   },
+  {
+    id: 3,
+    name: "мониторинг сервера (тикет 24)",
+    sql: `
+      -- Последний результат каждой проверки; since — с какого момента это состояние.
+      CREATE TABLE monitor_checks (
+        id          TEXT PRIMARY KEY,
+        label       TEXT NOT NULL,
+        ok          INTEGER NOT NULL,
+        detail      TEXT NOT NULL DEFAULT '',
+        since       TEXT NOT NULL,
+        checked_at  TEXT NOT NULL
+      );
+    `,
+  },
 ];

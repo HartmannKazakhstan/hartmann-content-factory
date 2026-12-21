@@ -1,0 +1,11 @@
+// Контент-завод (тикет 24): пользователю content разрешён ТОЛЬКО перезапуск telegram-bot-api —
+// панель делает это после ввода TELEGRAM_API_ID/HASH на экране «Ключи».
+// sudo здесь не годится: у служб NoNewPrivileges=yes. На сервере: /etc/polkit-1/rules.d/50-content-factory.rules
+polkit.addRule(function (action, subject) {
+  if (action.id == "org.freedesktop.systemd1.manage-units" &&
+      action.lookup("unit") == "telegram-bot-api.service" &&
+      action.lookup("verb") == "restart" &&
+      subject.user == "content") {
+    return polkit.Result.YES;
+  }
+});

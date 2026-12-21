@@ -15,11 +15,14 @@ export class SecretStore {
       const v = initial[name];
       if (v) this.values.set(name, v);
     }
-    // systemd читает .env при старте; но если ключ записан позже — берём из файла.
-    if (fs.existsSync(envFile)) {
-      for (const [k, v] of Object.entries(parseEnv(fs.readFileSync(envFile, "utf8")))) {
-        if (KEY_NAMES.has(k) && v) this.values.set(k, v);
-      }
+    this.reload();
+  }
+
+  /** systemd читает .env при старте; но если ключ записан позже (панелью) — берём из файла. */
+  reload(): void {
+    if (!fs.existsSync(this.envFile)) return;
+    for (const [k, v] of Object.entries(parseEnv(fs.readFileSync(this.envFile, "utf8")))) {
+      if (KEY_NAMES.has(k) && v) this.values.set(k, v);
     }
   }
 

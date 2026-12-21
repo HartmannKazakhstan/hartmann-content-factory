@@ -4,6 +4,7 @@ import { migrate, openDb } from "./db/index.ts";
 import { buildServer, createCtx } from "./server.ts";
 import { BotPoller } from "./services/bot.ts";
 import { ensureSetupCode } from "./services/setup.ts";
+import { recordChecks, runChecks, systemProbe, webChecks } from "./services/monitor.ts";
 
 const config = loadConfig();
 const db = openDb(config.databasePath);
@@ -21,8 +22,27 @@ if (config.telegramFake) app.log.warn("TELEGRAM_FAKE=1: настоящий Teleg
 await app.listen({ port: config.port, host: config.host });
 bot.start();
 
+// Мониторинг (тикет 24): работник проверяет всё остальное, а веб раз в минуту — жив ли сам работник.
+let watchWorker: NodeJS.Timeout | undefined;
+if (config.monitor) {
+  const probe = systemProbe();
+  let running = false;
+  watchWorker = setInterval(async () => {
+    if (running) return;
+    running = true;
+    try {
+      await recordChecks(ctx, await runChecks(() => webChecks(ctx, probe), 30_000));
+    } catch (e) {
+      app.log.error(e, "мониторинг: проверка работника не удалась");
+    } finally {
+      running = false;
+    }
+  }, 60_000);
+}
+
 for (const sig of ["SIGTERM", "SIGINT"] as const) {
   process.on(sig, async () => {
+    clearInterval(watchWorker);
     bot.stop();
     await app.close();
     db.close();

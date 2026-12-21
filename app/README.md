@@ -28,7 +28,24 @@ npm run dev:panel   # панель на http://localhost:5173 (запросы /a
 `ENV_FILE` (`../.env` — сюда экран «Ключи» пишет ключи), `BACKUPS_DIR` (`../backups`, копии `.env` — в `env/`),
 `PUBLIC_URL` (адрес панели для ссылок бота, на сервере `https://content.mydash.asia`), `TELEGRAM_BOT_API_URL`
 (по умолчанию облачный Bot API; локальный — `http://127.0.0.1:8081`), `BOT_API_RESTART_CMD` (команда перезапуска
-`telegram-bot-api` после записи `TELEGRAM_API_ID`/`TELEGRAM_API_HASH`, задаётся в тикете 24).
+`telegram-bot-api` после записи `TELEGRAM_API_ID`/`TELEGRAM_API_HASH`), `BOT_API_LOCAL_URL` (`http://127.0.0.1:8081`, для
+мониторинга), `MONITOR`, `CONTACT_EMAIL` — см. «Сервер» ниже.
+
+### Сервер (тикет 24)
+
+- nginx: `deploy/server/nginx-content-factory.conf` → `/etc/nginx/sites-available/content-factory`. Статика `/assets/`
+  отдаётся прямо из `app/dist/public`, `/api/uploads` — без буфера, до 2100 МБ, остальное — прокси на 127.0.0.1:3100.
+- Перезапуск Bot API из панели: правило polkit `deploy/server/polkit-content-factory.rules` →
+  `/etc/polkit-1/rules.d/50-content-factory.rules` и `BOT_API_RESTART_CMD=systemctl --no-ask-password restart telegram-bot-api`
+  (sudo не годится: у служб `NoNewPrivileges=yes`).
+- Переход бота на локальный Bot API: после запуска `telegram-bot-api` один раз вызвать `logOut` у облачного,
+  записать `TELEGRAM_BOT_API_URL=http://127.0.0.1:8081` и перезапустить `content-web`/`content-worker`.
+- Мониторинг (только на Linux, `MONITOR=0` — выключить): работник раз в 5 мин проверяет `content-web` (+ `/api/health`),
+  `telegram-bot-api` (когда заданы api_id/api_hash), Redis (PING), nginx, память (свободно ≥ 150 МБ, swap ≤ 1 ГБ) и диск
+  (≥ 3 ГБ и ≥ 10%); веб раз в минуту проверяет работника. Сбой подтверждается повтором через 30 с; Уведомление Админам
+  (панель + Telegram) — при сбое и при восстановлении. В панели — блок «Сервер» на главной у Админа.
+- `/privacy` и `/terms` — `src/legal.ts`; `CONTACT_EMAIL` — почта для вопросов на этих страницах (необязательно).
+- Восстановление из копии — `deploy/RESTORE.md` (заготовка до тикета 33).
 
 ### Проверка на ПК без настоящего Telegram
 

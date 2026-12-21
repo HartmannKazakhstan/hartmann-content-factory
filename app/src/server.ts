@@ -7,6 +7,7 @@ import { adminRoutes } from "./routes/admin.ts";
 import { authRoutes } from "./routes/auth.ts";
 import { devRoutes } from "./routes/dev.ts";
 import { installHttp } from "./routes/http.ts";
+import { legalPage } from "./legal.ts";
 import type { Ctx } from "./services/context.ts";
 import { createCtx } from "./services/create-ctx.ts";
 import { FakeTelegram } from "./services/telegram.ts";
@@ -28,6 +29,12 @@ export async function buildServer(config: Config, db: Db, ctxIn?: Ctx): Promise<
     build: config.buildId,
     schema: schemaVersion(db),
   }));
+
+  // Страницы для Google, Meta и TikTok (тикет 08): открыты без входа.
+  for (const page of ["privacy", "terms"] as const) {
+    app.get(`/${page}`, async (_req, reply) =>
+      reply.type("text/html; charset=utf-8").header("cache-control", "public, max-age=3600").send(legalPage(page, config)));
+  }
 
   installHttp(app, ctx);
   authRoutes(app, ctx);

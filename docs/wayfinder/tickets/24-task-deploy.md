@@ -1,7 +1,7 @@
 ---
 type: task
 status: open
-assignee:
+assignee: claude-session-24
 blocked_by: [23]
 ---
 # Деплой: сервис на content.mydash.asia, ключи, /privacy и /terms, мониторинг

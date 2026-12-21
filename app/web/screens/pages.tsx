@@ -28,7 +28,46 @@ export function Home({ me }: { me: Person }) {
         </div>
         <div className="sub" style={{ marginTop: 16 }}>Приём Видео от бота и из панели появится в Части 3.</div>
       </section>
+      {me.role === "admin" && <ServerStatus />}
     </main>
+  );
+}
+
+// ---------- «Сервер»: последняя проверка мониторинга (тикет 24)
+
+type Monitor = {
+  enabled: boolean;
+  lastCheckAt: string | null;
+  checks: { id: string; label: string; ok: boolean; detail: string; since: string; checkedAt: string }[];
+};
+
+function ServerStatus() {
+  const { data, error } = useApi<Monitor>("/monitor");
+  if (!data) return error ? <section className="card" style={{ marginTop: 16 }}><ErrorMsg error={error} /></section> : null;
+  const bad = data.checks.filter((c) => !c.ok);
+  const head = !data.enabled
+    ? "Мониторинг выключен (работает только на сервере)"
+    : data.lastCheckAt
+      ? `Последняя проверка ${fmtTime(data.lastCheckAt)} · ${bad.length ? `сбоев: ${bad.length}` : "всё в порядке"}`
+      : "Первая проверка — через минуту после запуска работника";
+  return (
+    <section className="card" style={{ marginTop: 16 }}>
+      <div className="lbl"><i className={bad.length ? "r" : ""} />Сервер</div>
+      <div className="sub" style={{ marginTop: 8 }}>{head}. Проверка раз в 5 минут; при сбое и восстановлении — Уведомление Админам в Telegram.</div>
+      {data.checks.length > 0 && (
+        <table style={{ marginTop: 12 }}>
+          <tbody>
+            {data.checks.map((c) => (
+              <tr key={c.id}>
+                <td>{c.label}</td>
+                <td><span className={`st ${c.ok ? "ok" : "er"}`}>{c.detail}</span></td>
+                <td className="dim">{c.ok ? "" : `с ${fmtTime(c.since)}`}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </section>
   );
 }
 
