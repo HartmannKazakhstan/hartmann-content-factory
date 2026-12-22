@@ -1,6 +1,6 @@
 // Публикации (тикет 30): план выхода по Площадкам, работник, автоповтор 3×10 мин, «Ошибка» и «Повторить»,
 // «Ждёт подключения Площадки» и выход после переподключения, отмена, правка текста вышедшей Публикации,
-// подписанные ссылки на файл на 24 ч. Слоты и перенос — Часть 7 (тикет 31).
+// подписанные ссылки на файл на 24 ч. Перенос по Слотам и Календарь — Часть 7 (тикет 31).
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -10,7 +10,7 @@ import {
   canDeletePublished, canEditPublishedTexts, movePublication, type PublicationStatus,
 } from "../domain/publication.ts";
 import { PLATFORM_NAMES } from "../domain/settings.ts";
-import { pickPublishTime, type TimeChoice } from "../domain/slots.ts";
+import { freeSlotsAhead, localParts, moveProblem, pickPublishTime, type TimeChoice } from "../domain/slots.ts";
 import { composePost, normalizeEditTags, postProblem, sortPlatforms, type PostParts } from "../domain/texts.ts";
 import { PLATFORMS, type Platform } from "../domain/types.ts";
 import { moveVideo } from "../domain/video.ts";
@@ -82,9 +82,7 @@ export function schedulePublications(ctx: Ctx, videoId: number): number {
   let n = 0;
   for (const p of platformsOfVideo(v)) {
     if (have.has(p)) continue;
-    const taken = (ctx.db.prepare("SELECT scheduled_at FROM publications WHERE platform = ? AND status != 'cancelled'").all(p) as { scheduled_at: string }[])
-      .map((r) => new Date(r.scheduled_at));
-    const at = pickPublishTime(choice, settings[p].slots, taken, start);
+    const at = pickPublishTime(choice, settings[p].slots, takenTimes(ctx, p), start);
     ctx.db.prepare(`INSERT INTO publications (video_id, platform, status, scheduled_at, next_attempt_at, created_at, updated_at)
       VALUES (?, ?, 'scheduled', ?, ?, ?, ?)`).run(v.id, p, iso(at), iso(at), now, now);
     n++;
@@ -358,6 +356,62 @@ export async function updatePublishedText(ctx: Ctx, admin: PersonRow, id: number
   audit(ctx, actorOf(admin, ip), "publication_text_updated", `Видео №${v.id} «${v.title}»: текст вышедшей Публикации обновлён на ${PLATFORM_NAMES[pub.platform]}`);
 }
 
+// ---------- перенос (тикет 31): в свободный Слот той же Площадки или на другое время
+
+/** Занятые моменты выхода Площадки (все, кроме отменённых), без Публикации `exceptId`. */
+export function takenTimes(ctx: Ctx, p: Platform, exceptId = 0): Date[] {
+  return (ctx.db.prepare("SELECT scheduled_at FROM publications WHERE platform = ? AND status != 'cancelled' AND id != ?").all(p, exceptId) as { scheduled_at: string }[])
+    .map((r) => new Date(r.scheduled_at));
+}
+
+/** Переносить можно только ещё не начатую «Запланирована»; вышедшие, с ошибкой, выходящие — нет. Права — как у правки (тикет 09, п. 6). */
+export function canMove(viewer: PersonRow, v: VideoRow, p: PublicationRow): boolean {
+  return p.status === "scheduled" && !p.started_at && !p.external_id && v.status === "approved"
+    && canEditPublication(personOf(viewer), { authorId: v.author_id, status: v.status }, p);
+}
+
+const whenLabel = (d: Date) => {
+  const x = localParts(d);
+  return `${x.date} ${x.time}`;
+};
+
+/** Свободные Слоты той же Площадки для шторки «Перенести». */
+export function moveOptions(ctx: Ctx, actor: PersonRow, id: number) {
+  const { pub, v } = editablePublication(ctx, actor, id);
+  const slots = getSection(ctx, "platforms")[pub.platform].slots;
+  return {
+    id: pub.id,
+    videoId: v.id,
+    title: v.title,
+    platform: pub.platform,
+    platformName: PLATFORM_NAMES[pub.platform],
+    at: pub.scheduled_at,
+    canMove: canMove(actor, v, pub),
+    slots: freeSlotsAhead(slots, takenTimes(ctx, pub.platform), ctx.now(), 14, 8).map((d) => ({ at: iso(d), ...localParts(d) })),
+  };
+}
+
+/** Перенести Публикацию на `atIso`. Не раньше чем через минуту — перенос сам ничего не выпускает. Пишется в Журнал. */
+export function moveToTime(ctx: Ctx, actor: PersonRow, id: number, atIso: unknown, ip?: string): PublicationRow {
+  const { pub, v } = editablePublication(ctx, actor, id);
+  if (pub.status === "published" || pub.status === "deleted") throw new UserError("Публикация уже вышла — переносить нечего");
+  if (pub.status === "error") throw new UserError("Публикация в Ошибке — нажмите «Повторить» или отмените её");
+  if (pub.status === "publishing" || pub.started_at || pub.external_id) throw new UserError("Публикация уже выходит — перенести нельзя");
+  if (pub.status === "waiting_connection") throw new UserError("Публикация ждёт подключения Площадки — выйдет сама после подключения");
+  if (pub.status !== "scheduled") throw new UserError("Эту Публикацию перенести нельзя");
+  if (!canMove(actor, v, pub)) throw new UserError("Перенести эту Публикацию нельзя: после Одобрения время меняет Админ", "forbidden", 403);
+  const to = new Date(typeof atIso === "string" ? atIso : NaN);
+  const problem = moveProblem(to, takenTimes(ctx, pub.platform, pub.id), ctx.now());
+  if (problem) throw new UserError(problem);
+  const now = iso(ctx.now());
+  const ok = ctx.db.prepare(`UPDATE publications SET scheduled_at = ?, next_attempt_at = ?, attempts = 0, error = NULL, updated_at = ?
+    WHERE id = ? AND status = 'scheduled' AND started_at IS NULL AND external_id IS NULL`).run(iso(to), iso(to), now, pub.id);
+  if (!ok.changes) throw new UserError("Публикация уже выходит — перенести нельзя");
+  audit(ctx, actorOf(actor, ip), "publication_moved",
+    `Видео №${v.id} «${v.title}», ${PLATFORM_NAMES[pub.platform]}: перенесена с ${whenLabel(new Date(pub.scheduled_at))} на ${whenLabel(to)}`);
+  return getPublication(ctx, pub.id)!;
+}
+
 // ---------- карточка Видео
 
 export function publicationsView(ctx: Ctx, viewer: PersonRow, v: VideoRow) {
@@ -388,6 +442,7 @@ export function publicationsView(ctx: Ctx, viewer: PersonRow, v: VideoRow) {
         updateText: p.status === "published" && viewer.role === "admin" && canEditPublishedTexts(p.platform) && !!p.external_id,
         connect: p.status === "waiting_connection" && viewer.role === "admin",
         delete: p.status === "published" && viewer.role === "admin" && canDeletePublished(p.platform) && !!p.external_id,
+        move: canMove(viewer, v, p),
       },
       noDeleteNote: p.status === "published" && viewer.role === "admin" ? NO_DELETE_NOTE[p.platform] ?? null : null,
     }];

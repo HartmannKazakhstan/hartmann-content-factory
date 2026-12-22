@@ -40,3 +40,62 @@ function parseHHMM(s: string): number {
   if (!m) throw new Error(`Слот «${s}» должен быть в виде ЧЧ:ММ`);
   return Number(m[1]) * 60 + Number(m[2]);
 }
+
+// ---------- Календарь и перенос (тикет 31)
+
+const DAY_MS = 86_400_000;
+
+/** Полночь местного дня, в который попадает момент `at` (UTC-время этой полуночи). */
+export function localDayStart(at: Date, offsetMin = KZ_OFFSET_MIN): number {
+  const local = new Date(at.getTime() + offsetMin * 60_000);
+  return Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate()) - offsetMin * 60_000;
+}
+
+/** Начало недели (понедельник, 00:00 по местному времени), в которую попадает `at`. */
+export function weekStart(at: Date, offsetMin = KZ_OFFSET_MIN): number {
+  const day = localDayStart(at, offsetMin);
+  const weekday = (new Date(day + offsetMin * 60_000).getUTCDay() + 6) % 7; // пн = 0
+  return day - weekday * DAY_MS;
+}
+
+/** Местные «ДД.ММ» и «ЧЧ:ММ» момента. */
+export function localParts(at: Date, offsetMin = KZ_OFFSET_MIN): { date: string; time: string; key: string } {
+  const l = new Date(at.getTime() + offsetMin * 60_000);
+  const p = (n: number) => String(n).padStart(2, "0");
+  return {
+    date: `${p(l.getUTCDate())}.${p(l.getUTCMonth() + 1)}`,
+    time: `${p(l.getUTCHours())}:${p(l.getUTCMinutes())}`,
+    key: `${l.getUTCFullYear()}-${p(l.getUTCMonth() + 1)}-${p(l.getUTCDate())}`,
+  };
+}
+
+/** Все моменты Слотов Площадки за `days` дней, начиная с полуночи `fromDay`. */
+export function slotMoments(slots: string[], fromDay: number, days: number): number[] {
+  const minutes = slots.map(parseHHMM).sort((a, b) => a - b);
+  const out: number[] = [];
+  for (let d = 0; d < days; d++) for (const m of minutes) out.push(fromDay + d * DAY_MS + m * 60_000);
+  return out;
+}
+
+/** Свободные Слоты Площадки впереди: позже `now`, не заняты, не дальше `days` дней, не больше `limit`. */
+export function freeSlotsAhead(slots: string[], taken: Date[], now: Date, days = 14, limit = 12, offsetMin = KZ_OFFSET_MIN): Date[] {
+  const takenSet = new Set(taken.map((d) => d.getTime()));
+  return slotMoments(slots, localDayStart(now, offsetMin), days + 1)
+    .filter((t) => t > now.getTime() && !takenSet.has(t))
+    .slice(0, limit)
+    .map((t) => new Date(t));
+}
+
+/** Не раньше чем через минуту: перенос не должен выпускать Публикацию сразу (урок тикета 30). */
+export const MOVE_MIN_AHEAD_MS = 60_000;
+export const MOVE_MAX_AHEAD_MS = 366 * DAY_MS;
+
+/** Почему нельзя перенести на `to` (или null — можно). `taken` — занятые моменты этой Площадки, кроме самой Публикации. */
+export function moveProblem(to: Date, taken: Date[], now: Date): string | null {
+  if (Number.isNaN(to.getTime())) return "Не понял время переноса";
+  if (to.getTime() < now.getTime() + MOVE_MIN_AHEAD_MS) return "Это время уже прошло — выберите позже";
+  if (to.getTime() > now.getTime() + MOVE_MAX_AHEAD_MS) return "Слишком далеко — не больше года вперёд";
+  if (to.getTime() % 60_000 !== 0) return "Время переноса — с точностью до минуты";
+  if (taken.some((d) => d.getTime() === to.getTime())) return "Это время уже занято другой Публикацией этой Площадки";
+  return null;
+}

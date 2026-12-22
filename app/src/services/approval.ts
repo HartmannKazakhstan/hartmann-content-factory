@@ -13,7 +13,7 @@ import { iso, type Ctx } from "./context.ts";
 import { UserError, actorOf, getPerson, notifyAdmins, type PersonRow } from "./people.ts";
 import { getSection } from "./settings.ts";
 import { enqueueTexts, platformsOf } from "./texts.ts";
-import { schedulePublications } from "./publications.ts";
+import { schedulePublications, takenTimes } from "./publications.ts";
 import { currentFile, enabledPlatforms, getVideo, personOf, visibleVideo, type VideoRow } from "./videos.ts";
 
 type DecisionRow = { id: number; video_id: number; kind: DecisionKind; comment: string; person_id: number | null; file_version: number | null; created_at: string };
@@ -81,14 +81,14 @@ export function queueSize(ctx: Ctx): number {
 
 // ---------- для карточки и экрана Одобрения
 
-/** Ориентир выхода по Площадкам, если одобрить сейчас: «сразу», точное время или ближайший свободный Слот. */
+/** Ориентир выхода по Площадкам, если одобрить сейчас: «сразу», точное время или ближайший свободный Слот (занятые — пропускаем). */
 export function exitPreview(ctx: Ctx, choice: Choice): Partial<Record<Platform, string>> {
   const settings = getSection(ctx, "platforms");
   const now = ctx.now();
   const tc: TimeChoice = choice.time.kind === "exact" && choice.time.at ? { kind: "exact", at: new Date(choice.time.at) } : choice.time.kind === "next_slot" ? { kind: "next_slot" } : { kind: "now" };
   const out: Partial<Record<Platform, string>> = {};
   for (const p of choice.platforms) {
-    const at = pickPublishTime(tc, settings[p].slots, [], now);
+    const at = pickPublishTime(tc, settings[p].slots, takenTimes(ctx, p), now);
     out[p] = at.getTime() === now.getTime() ? "сразу" : timeLabel("exact", at.toISOString());
   }
   return out;

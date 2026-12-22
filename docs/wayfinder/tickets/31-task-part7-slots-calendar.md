@@ -1,7 +1,7 @@
 ---
 type: task
 status: open
-assignee:
+assignee: claude-session-31
 blocked_by: [30]
 ---
 # Часть 7 «Слоты и Календарь»

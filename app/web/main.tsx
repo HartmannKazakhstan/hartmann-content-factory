@@ -10,6 +10,7 @@ import { Journal, Notifications, ServerStatus, Sessions, Soon } from "./screens/
 import { ArchiveScreen, Home, VideoScreen } from "./screens/videos.tsx";
 import { Upload } from "./screens/upload.tsx";
 import { ApprovalScreen } from "./screens/approval.tsx";
+import { CalendarScreen } from "./screens/calendar.tsx";
 import { Settings } from "./screens/settings.tsx";
 import { Shell } from "./screens/shell.tsx";
 
@@ -56,6 +57,7 @@ function App() {
     const m = /^\/approval\/(\d+)$/.exec(path);
     screen = <ApprovalScreen id={m ? Number(m[1]) : null} go={go} onChanged={loadMe} />;
   }
+  else if (path === "/calendar") screen = <CalendarScreen me={me.person} go={go} />;
   else if (path.startsWith("/sessions")) screen = <Sessions />;
   else if (admin && path.startsWith("/keys")) screen = <Keys />;
   else if (admin && path.startsWith("/journal")) screen = <Journal />;

@@ -7,6 +7,7 @@ import { PLATFORMS, type Platform } from "../../src/domain/types.ts";
 import { icons } from "../icons.tsx";
 import { ApiError, ErrorMsg, Link, api, fmtTime, todayLine, useApi, useToast, type Person } from "../lib.tsx";
 import { Header } from "./shell.tsx";
+import { MoveSheet } from "./calendar.tsx";
 import { ChoiceForm, emptyChoice, choiceBody, type ChoiceState } from "./upload.tsx";
 
 type Card = {
@@ -226,7 +227,7 @@ export type Pub = {
   updateLabel: string | null;
   noEditNote: string | null;
   noDeleteNote: string | null;
-  can: { retry: boolean; cancel: boolean; updateText: boolean; connect: boolean; delete: boolean };
+  can: { retry: boolean; cancel: boolean; updateText: boolean; connect: boolean; delete: boolean; move: boolean };
 };
 
 export type Decision = { kind: string; label: string; comment: string; by: string; fileVersion: number | null; at: string };
@@ -411,7 +412,7 @@ export function VideoScreen({ id, go }: { id: number; go: (to: string) => void }
           } finally {
             setBusy(null);
           }
-        }} go={go} />
+        }} moved={(msg) => { show(msg); reload(); }} go={go} />
       )}
 
       {v.approval.decisions.length > 0 && <DecisionsCard items={v.approval.decisions} />}
@@ -458,7 +459,7 @@ type PubAct = (id: number, what: "retry" | "cancel" | "text" | "delete", body: u
 
 const plural = (n: number) => (n === 1 ? "Площадка" : n >= 2 && n <= 4 ? "Площадки" : "Площадок");
 
-function TextsBlock({ v, busy, error, act, pubAct, go }: { v: VideoFull; busy: string | null; error: string | null; act: Act; pubAct: PubAct; go: (to: string) => void }) {
+function TextsBlock({ v, busy, error, act, pubAct, moved, go }: { v: VideoFull; busy: string | null; error: string | null; act: Act; pubAct: PubAct; moved: (msg: string) => void; go: (to: string) => void }) {
   const t = v.texts;
   const heard = t.transcriptLangs.map((l) => LANG_NAME[l] ?? l).join(", ");
   const hasPubs = Object.keys(v.publications).length > 0;
@@ -486,7 +487,7 @@ function TextsBlock({ v, busy, error, act, pubAct, go }: { v: VideoFull; busy: s
       {t.rewriteError && <div className="msg err">Не удалось переписать тексты: {t.rewriteError}</div>}
       {t.items.some((i) => i.body) && (
         <section className="pubs">
-          {t.items.map((i) => <TextCard key={i.platform} v={v} item={i} busy={busy} act={act} pub={v.publications[i.platform]} pubAct={pubAct} go={go} />)}
+          {t.items.map((i) => <TextCard key={i.platform} v={v} item={i} busy={busy} act={act} pub={v.publications[i.platform]} pubAct={pubAct} moved={moved} go={go} />)}
         </section>
       )}
       {t.transcript !== null && (
@@ -513,7 +514,8 @@ function pubWhen(p: Pub): string {
   return "отменена";
 }
 
-function TextCard({ v, item: i, busy, act, pub, pubAct, go }: { v: VideoFull; item: TextItem; busy: string | null; act: Act; pub?: Pub; pubAct: PubAct; go: (to: string) => void }) {
+function TextCard({ v, item: i, busy, act, pub, pubAct, moved, go }: { v: VideoFull; item: TextItem; busy: string | null; act: Act; pub?: Pub; pubAct: PubAct; moved: (msg: string) => void; go: (to: string) => void }) {
+  const [moving, setMoving] = useState(false);
   const [edit, setEdit] = useState<{ title: string; body: string; signature: string; hashtags: string } | null>(null);
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -579,10 +581,11 @@ function TextCard({ v, item: i, busy, act, pub, pubAct, go }: { v: VideoFull; it
           : pub.noEditNote ?? pub.noDeleteNote}</div>
       )}
       {pub?.status === "waiting_connection" && <div className="warn">{icon.warn}Публикация выйдет сама сразу после подключения Площадки.</div>}
-      {!edit && i.body && (can || canUpdate || pub?.can.cancel || pub?.can.retry || pub?.can.connect || pub?.can.delete) && (
+      {!edit && i.body && (can || canUpdate || pub?.can.cancel || pub?.can.retry || pub?.can.connect || pub?.can.delete || pub?.can.move) && (
         <div className="acts">
           {(can || canUpdate) && <button className="btn sm" disabled={i.working} onClick={() => setEdit({ title: i.title, body: i.body, signature: i.signature, hashtags: i.hashtags.join(" ") })}>{icon.edit}Править тексты</button>}
           {can && <button className="btn sm ai" disabled={i.working || !!busy} onClick={() => act(`rw-${i.platform}`, `/${i.platform}/rewrite`, {}, `${PLATFORM_NAMES[i.platform]}: ИИ пишет другой вариант`)}>{icon.redo}Переписать ИИ</button>}
+          {pub?.can.move && <button className="btn sm" disabled={!!busy} onClick={() => setMoving(true)}>{icons.calendar}Перенести</button>}
           {pub?.can.cancel && (confirmCancel
             ? <><button className="btn sm" onClick={() => setConfirmCancel(false)}>Нет</button><button className="btn sm r" disabled={!!busy} onClick={async () => { if (await pubAct(pub.id, "cancel", {}, `${PLATFORM_NAMES[i.platform]}: Публикация отменена`)) setConfirmCancel(false); }}>Да, отменить</button></>
             : <button className="btn sm r" onClick={() => setConfirmCancel(true)}>Отменить</button>)}
@@ -593,6 +596,12 @@ function TextCard({ v, item: i, busy, act, pub, pubAct, go }: { v: VideoFull; it
           {pub?.can.retry && <button className="btn sm p" disabled={!!busy} onClick={() => pubAct(pub.id, "retry", {}, `${PLATFORM_NAMES[i.platform]}: повторяем`)}>{icon.redo}Повторить</button>}
           {pub?.can.connect && <button className="btn sm p" onClick={() => go(`/settings/platforms?p=${encodeURIComponent(PLATFORM_NAMES[i.platform])}`)}>Подключить {PLATFORM_NAMES[i.platform]}</button>}
         </div>
+      )}
+      {moving && pub && (
+        <MoveSheet id={pub.id} onClose={() => setMoving(false)} onMoved={(at) => {
+          setMoving(false);
+          moved(`${PLATFORM_NAMES[i.platform]}: перенесено на ${fmtTime(at)} — записано в Журнал действий`);
+        }} />
       )}
     </div>
   );
