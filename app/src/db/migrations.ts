@@ -336,4 +336,43 @@ export const migrations: Migration[] = [
       CREATE INDEX notifications_person ON notifications (person_id, id);
     `,
   },
+  {
+    id: 10,
+    name: "Резервные копии и хранение (тикет 33)",
+    sql: `
+      -- Резервная копия: база + .env, зашифрованы age открытым ключом. 7 на сервере, 30 в Telegram.
+      CREATE TABLE backups (
+        id             INTEGER PRIMARY KEY,
+        kind           TEXT NOT NULL CHECK (kind IN ('night', 'manual')),
+        status         TEXT NOT NULL CHECK (status IN ('running', 'ok', 'error')),
+        started_at     TEXT NOT NULL,
+        finished_at    TEXT,
+        file           TEXT,                          -- имя файла в backups/copies
+        size           INTEGER,
+        sha256         TEXT,                          -- для ежемесячной проверки
+        schema         INTEGER,
+        error          TEXT,
+        created_by     INTEGER REFERENCES people (id),
+        tg_chat_id     INTEGER,
+        tg_message_id  INTEGER,
+        tg_sent_at     TEXT,
+        tg_error       TEXT,
+        tg_deleted_at  TEXT,                          -- сообщение убрано из Telegram (копий больше 30)
+        removed_at     TEXT                           -- файл убран с сервера (копий больше 7)
+      );
+      CREATE INDEX backups_started ON backups (started_at);
+
+      -- Ежемесячная проверка: последняя копия цела.
+      CREATE TABLE backup_checks (
+        id          INTEGER PRIMARY KEY,
+        checked_at  TEXT NOT NULL,
+        backup_id   INTEGER,
+        ok          INTEGER NOT NULL,
+        detail      TEXT NOT NULL
+      );
+
+      -- Файл версии удалён по сроку хранения; запись, тексты, ссылки и кадр превью остаются.
+      ALTER TABLE video_files ADD COLUMN deleted_at TEXT;
+    `,
+  },
 ];

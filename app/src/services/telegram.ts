@@ -1,5 +1,6 @@
 // Бот: код входа, Приглашения, сброс пароля (тикет 23), приём Видео с кнопками выбора (тикет 27).
 // HttpTelegram ходит в Bot API, FakeTelegram — заглушка для автотестов и проверки на ПК.
+import fs from "node:fs";
 
 export type TgUser = { id: number; first_name?: string; last_name?: string; username?: string };
 export type TgFile = { file_id: string; file_unique_id?: string; file_size?: number; file_name?: string; mime_type?: string };
@@ -32,6 +33,10 @@ export interface TelegramClient {
   answerCallback(callbackId: string, text?: string, alert?: boolean): Promise<void>;
   /** Путь к файлу: у локального Bot API (--local) — путь на диске сервера. Большой файл он сначала скачивает сам. */
   getFile(fileId: string): Promise<{ file_path: string; file_size?: number }>;
+  /** Отправить файл документом (Резервная копия, тикет 33); номер сообщения. Ошибка — исключение с текстом Telegram. */
+  sendDocument(chatId: number, file: string, fileName: string, caption: string): Promise<number>;
+  /** Удалить сообщение бота (лишние копии в Telegram). false — Telegram не дал. */
+  deleteMessage(chatId: number, messageId: number): Promise<boolean>;
 }
 
 /** Telegram не принимает кнопки-ссылки на http:// и localhost — такие кнопки убираем (ссылка остаётся в тексте). */
@@ -126,6 +131,29 @@ export class HttpTelegram implements TelegramClient {
     // Локальный Bot API сначала докачивает файл до 2000 МБ к себе — ждём до 30 минут.
     return this.call("getFile", { file_id: fileId }, undefined, AbortSignal.timeout(30 * 60_000));
   }
+
+  async sendDocument(chatId: number, file: string, fileName: string, caption: string): Promise<number> {
+    const token = this.token();
+    if (!token) throw new Error("не задан токен бота");
+    // Файл уходит потоком (openAsBlob), в память целиком не читается.
+    const form = new FormData();
+    form.append("chat_id", String(chatId));
+    form.append("caption", caption);
+    form.append("document", await fs.openAsBlob(file), fileName);
+    const res = await this.fetchFn(`${this.apiUrl}/bot${token}/sendDocument`, { method: "POST", body: form, signal: AbortSignal.timeout(10 * 60_000) });
+    const json = (await res.json().catch(() => ({}))) as { ok?: boolean; result?: { message_id: number }; description?: string };
+    if (!json.ok || !json.result) throw new Error(json.description ?? `HTTP ${res.status}`);
+    return json.result.message_id;
+  }
+
+  async deleteMessage(chatId: number, messageId: number): Promise<boolean> {
+    try {
+      await this.call("deleteMessage", { chat_id: chatId, message_id: messageId });
+      return true;
+    } catch {
+      return false;
+    }
+  }
 }
 
 export type FakeMessage = {
@@ -137,6 +165,9 @@ export type FakeMessage = {
   keyboard?: Keyboard;
   replyTo?: number;
   edited?: boolean;
+  /** Документ: имя и путь к копии файла (заглушка сохраняет, что пришло бы человеку). */
+  document?: { name: string; bytes: Buffer };
+  deleted?: boolean;
 };
 
 /** Заглушка: ничего не уходит наружу, сообщения копятся в outbox. */
@@ -178,6 +209,26 @@ export class FakeTelegram implements TelegramClient {
 
   async answerCallback(callbackId: string, text?: string): Promise<void> {
     this.callbacks.push({ id: callbackId, text });
+  }
+
+  /** Ответ Telegram на следующую отправку документа: ошибка (например, «chat not found»). */
+  documentError: string | null = null;
+  /** Telegram не даёт удалять сообщения (например, старше 48 ч). */
+  deleteRefused = false;
+
+  async sendDocument(chatId: number, file: string, fileName: string, caption: string): Promise<number> {
+    if (this.documentError) throw new Error(this.documentError);
+    const messageId = this.nextMessage++;
+    this.outbox.push({ at: new Date().toISOString(), chatId, text: caption, messageId, document: { name: fileName, bytes: fs.readFileSync(file) } });
+    return messageId;
+  }
+
+  async deleteMessage(chatId: number, messageId: number): Promise<boolean> {
+    if (this.deleteRefused) return false;
+    const m = this.outbox.find((x) => x.chatId === chatId && x.messageId === messageId);
+    if (!m || m.deleted) return false;
+    m.deleted = true;
+    return true;
   }
 
   async getFile(fileId: string): Promise<{ file_path: string; file_size?: number }> {

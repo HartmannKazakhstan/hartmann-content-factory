@@ -197,7 +197,7 @@ export function defaultSettings(): Settings {
       ],
     },
     models: { transcribe: "gpt-transcribe", texts: "gpt-6-luna", report: "gpt-6-luna", ideas: "gpt-6.2-sol" },
-    storage: { deleteAfterDays: 30, lowDiskGb: 3, backupRecipientId: null, maxUploadMb: 2000 },
+    storage: { deleteAfterDays: 30, lowDiskGb: 5, backupRecipientId: null, maxUploadMb: 2000 },
   };
 }
 

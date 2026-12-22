@@ -194,7 +194,7 @@ export function ArchiveScreen({ me, go }: { me: Person; go: (to: string) => void
 
 // ---------- карточка Видео
 
-type FileV = { version: number; name: string; size: number; container: string; codec: string; width: number | null; height: number | null; durationSec: number | null; source: string; addedBy: string; createdAt: string };
+type FileV = { version: number; name: string; size: number; container: string; codec: string; width: number | null; height: number | null; durationSec: number | null; source: string; addedBy: string; createdAt: string; deletedAt: string | null };
 export type VideoFull = Card & {
   comment: string;
   time: { kind: string | null; at: string | null; label: string };
@@ -205,6 +205,8 @@ export type VideoFull = Card & {
   platformLanguages: Record<Platform, "ru" | "kz" | "both">;
   enabledPlatforms: Platform[];
   files: FileV[];
+  /** Когда файлы удалятся по сроку хранения (только у Завершено / Отклонено / Отозвано). */
+  filesDeleteAt: string | null;
   texts: Texts;
   approval: Approval;
   publications: Partial<Record<Platform, Pub>>;
@@ -338,7 +340,11 @@ export function VideoScreen({ id, go }: { id: number; go: (to: string) => void }
 
       <section className="card vtop">
         <div className="video">
-          {file ? <video controls playsInline preload="metadata" poster={`/api/videos/${v.id}/thumb?v=${file.version}`} src={`/api/videos/${v.id}/file?v=${file.version}`} /> : null}
+          {file && !file.deletedAt ? <video controls playsInline preload="metadata" poster={`/api/videos/${v.id}/thumb?v=${file.version}`} src={`/api/videos/${v.id}/file?v=${file.version}`} /> : null}
+          {file?.deletedAt ? <>
+            <img className="gone-poster" src={`/api/videos/${v.id}/thumb?v=${file.version}`} alt="" onError={(e) => (e.currentTarget.style.visibility = "hidden")} />
+            <span className="gone">Файл удалён {fmtTime(file.deletedAt)} по сроку хранения</span>
+          </> : null}
           {file?.durationSec ? <span className="dur num">{fmtDuration(file.durationSec)}</span> : null}
         </div>
         <div style={{ minWidth: 0 }}>
@@ -353,7 +359,7 @@ export function VideoScreen({ id, go }: { id: number; go: (to: string) => void }
                 {v.texts.can.edit && !langOpen && <button type="button" className="link" onClick={() => setLangOpen(true)}>Сменить</button>}
               </div>
             </div>
-            <div className="fact"><small>Файл</small><div className="ln"><b>версия {file?.version ?? "—"}</b><span className="num dim">{file ? fmtSize(file.size) : ""}</span></div></div>
+            <div className="fact"><small>Файл</small><div className="ln"><b>версия {file?.version ?? "—"}</b><span className="num dim">{file ? (file.deletedAt ? "удалён" : fmtSize(file.size)) : ""}</span></div></div>
           </div>
           <div className="note"><small>Комментарий {v.authorRole === "admin" ? "Админа" : "Оператора"}</small>{v.comment || <span className="dim">без комментария</span>}</div>
           {v.approval.reworkComment && (
@@ -378,6 +384,7 @@ export function VideoScreen({ id, go }: { id: number; go: (to: string) => void }
           {file && (
             <div className="sub" style={{ marginTop: 12 }}>
               {[file.container, file.codec, file.width && file.height ? `${file.width}×${file.height}` : "", fmtDuration(file.durationSec)].filter(Boolean).join(" · ")}
+              {!file.deletedAt && v.filesDeleteAt && <> · файл удалится {fmtTime(v.filesDeleteAt).replace(/ \d\d:\d\d$/, "")}</>}
             </div>
           )}
         </div>
@@ -427,7 +434,7 @@ export function VideoScreen({ id, go }: { id: number; go: (to: string) => void }
             <tbody>
               {v.files.map((f, i) => (
                 <tr key={f.version}>
-                  <td className="num">{f.version} {i === 0 && <span className="tag lime">текущая</span>}</td>
+                  <td className="num">{f.version} {i === 0 && <span className="tag lime">текущая</span>} {f.deletedAt && <span className="tag">удалён</span>}</td>
                   <td style={{ wordBreak: "break-all" }}>{f.name}</td>
                   <td className="num" style={{ whiteSpace: "nowrap" }}>{fmtSize(f.size)}</td>
                   <td className="dim hide-sm" style={{ whiteSpace: "nowrap" }}>{[f.codec, f.width && f.height ? `${f.width}×${f.height}` : "", fmtDuration(f.durationSec)].filter(Boolean).join(" · ")}</td>

@@ -1,4 +1,4 @@
-// Служба content-worker: планировщик, загрузки на Площадки, ИИ. Пока — чистка Журнала и мониторинг сервера.
+// Служба content-worker: тексты, Публикации, превью, Резервные копии, хранение, мониторинг сервера.
 import { loadConfig } from "./config.ts";
 import { migrate, openDb } from "./db/index.ts";
 import { createCtx } from "./services/create-ctx.ts";
@@ -9,6 +9,8 @@ import { resetStalePublications, runNextPublication } from "./services/publicati
 import { renewAccess } from "./services/platforms.ts";
 import { PLATFORMS, type Platform } from "./domain/types.ts";
 import { makeMissingThumbs } from "./services/thumbs.ts";
+import { backupTick } from "./services/backup.ts";
+import { deleteOldVideoFiles } from "./services/storage.ts";
 
 const config = loadConfig();
 const db = openDb(config.databasePath);
@@ -99,6 +101,32 @@ const renew = async () => {
   }
 };
 timers.push(setTimeout(renew, 30_000), setInterval(renew, 3600_000));
+
+// Резервные копии (тикет 33): ночная в 03:00 по Астане (пропущенная — при запуске), раз в месяц — проверка.
+let backupBusy = false;
+const backups = async () => {
+  if (backupBusy) return;
+  backupBusy = true;
+  try {
+    for (const line of await backupTick(ctx)) console.log(`копии: ${line}`);
+  } catch (e) {
+    console.error("копии: сбой", e);
+  } finally {
+    backupBusy = false;
+  }
+};
+timers.push(setTimeout(backups, 20_000), setInterval(backups, 60_000));
+
+// Хранение (тикет 33): файлы Видео старше срока после Завершено / Отклонено / Отозвано — раз в час.
+const storage = async () => {
+  try {
+    const r = await deleteOldVideoFiles(ctx);
+    if (r.files) console.log(`хранение: удалено файлов Видео — ${r.files} (${Math.round(r.bytes / 1024 ** 2)} МБ) у ${r.videos} Видео`);
+  } catch (e) {
+    console.error("хранение: сбой", e);
+  }
+};
+timers.push(setTimeout(storage, 40_000), setInterval(storage, 3600_000));
 
 // Мониторинг (тикет 24): раз в 5 мин; сбой подтверждается повторной проверкой через 30 с.
 if (config.monitor) {

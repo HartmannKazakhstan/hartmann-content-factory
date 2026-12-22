@@ -1,7 +1,7 @@
 ---
 type: task
 status: open
-assignee:
+assignee: claude-session-33
 blocked_by: [32]
 ---
 # Часть 9 «Резервные копии и хранение»

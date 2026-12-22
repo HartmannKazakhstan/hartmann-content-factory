@@ -23,6 +23,7 @@ export const NOTIFY_EVENTS: NotifyEvent[] = [
   { id: "report_ready", label: "Готов Отчёт аналитики", roles: ["admin"], kinds: ["report_ready"] },
   { id: "ideas_ready", label: "Готова Подборка идей", roles: ["admin"], kinds: ["ideas_ready"] },
   { id: "server", label: "Сбой и восстановление сервера", hint: "мониторинг раз в 5 минут", roles: ["admin"], kinds: ["monitor_fail", "monitor_ok"] },
+  { id: "backups", label: "Резервная копия не сделана или не ушла в Telegram", hint: "и итог проверки копий раз в месяц", roles: ["admin"], kinds: ["backup_error", "backup_check_ok", "backup_check_fail"] },
   { id: "security", label: "Вход закрыт после 5 неверных паролей", roles: ["admin"], kinds: ["login_locked"] },
   { id: "new_device", label: "Вход с нового устройства", hint: "кто, браузер, IP", roles: ["admin"], kinds: ["login_new_device"] },
 ];
@@ -64,7 +65,7 @@ export type NoteRef = { videoId?: number | null; publicationId?: number | null; 
 export type NoteAction = { label: string; to?: string; call?: string; tone?: "p" | "w" };
 
 /** Виды, у которых бывает «Нужно действие» (пока дело не сделано). */
-export const NEED_KINDS = ["approval_waiting", "rework", "texts_error", "publish_error", "platform_expiring", "platform_expired", "monitor_fail", "draft_reminder"];
+export const NEED_KINDS = ["approval_waiting", "rework", "texts_error", "publish_error", "platform_expiring", "platform_expired", "monitor_fail", "draft_reminder", "backup_error", "backup_check_fail"];
 
 /**
  * Кнопки по виду Уведомления. need — дело ещё не сделано (кнопки «Повторить» и «Подключить» только тогда).
@@ -94,6 +95,10 @@ export function noteActions(kind: string, r: NoteRef, need: boolean): NoteAction
     case "monitor_fail":
     case "monitor_ok":
       return [{ label: "Блок «Сервер»", to: "/" }];
+    case "backup_error":
+    case "backup_check_ok":
+    case "backup_check_fail":
+      return [{ label: "Хранение и копии", to: "/settings/storage", tone: need ? "w" : undefined }];
     case "login_locked":
     case "login_new_device":
       return [{ label: "Журнал действий", to: "/journal" }];
@@ -118,8 +123,8 @@ export function noteLink(kind: string, r: NoteRef): NoteAction | null {
 /** Цвет значка в ленте: w — ждёт, r — ошибка, g — готово, b — вышло, d — служебное. */
 export function noteTone(kind: string): "w" | "r" | "g" | "b" | "d" {
   if (["approval_waiting", "rework", "platform_expiring", "platform_expired", "draft_reminder"].includes(kind)) return "w";
-  if (["publish_error", "texts_error", "monitor_fail", "login_locked"].includes(kind)) return "r";
-  if (["texts_ready", "approved", "report_ready", "ideas_ready"].includes(kind)) return "g";
+  if (["publish_error", "texts_error", "monitor_fail", "login_locked", "backup_error", "backup_check_fail"].includes(kind)) return "r";
+  if (["texts_ready", "approved", "report_ready", "ideas_ready", "backup_check_ok"].includes(kind)) return "g";
   if (["published", "all_published", "platform_connected", "monitor_ok"].includes(kind)) return "b";
   return "d";
 }

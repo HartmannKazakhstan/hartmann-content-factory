@@ -6,7 +6,8 @@ import type { FakeTelegram } from "../services/telegram.ts";
 import { str } from "./http.ts";
 
 export function devRoutes(app: FastifyInstance, ctx: Ctx, fake: FakeTelegram) {
-  app.get("/api/dev/telegram", async () => ({ username: fake.username, messages: [...fake.outbox].reverse() }));
+  app.get("/api/dev/telegram", async () => ({ username: fake.username, messages: [...fake.outbox].reverse().map(({ document, ...m }) =>
+    document ? { ...m, text: `📎 ${document.name} (${document.bytes.length} байт)\n${m.text}` } : m) }));
 
   app.post("/api/dev/telegram/send", async (req) => {
     const b = req.body as any;

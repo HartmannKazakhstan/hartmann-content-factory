@@ -97,6 +97,15 @@ export function createCtx(config: Config, db: Db, overrides: Partial<Ctx> = {}):
       // Если метка дальше конца файла — кадр пустой; тогда берём самый первый.
       return run(atSec).then((r) => (r.ok || atSec === 0 || r.reason === "на сервере нет ffmpeg" ? r : run(0)));
     },
+    encrypt: (input, output, recipientsFile) =>
+      new Promise((resolve) => {
+        // age -R <файл с открытыми ключами>: расшифровать может только владелец закрытого ключа (его на сервере нет).
+        execFile(config.age, ["-R", recipientsFile, "-o", output, input], { timeout: 10 * 60_000 }, (err, _stdout, stderr) => {
+          if (!err) return resolve({ ok: true });
+          if ((err as NodeJS.ErrnoException).code === "ENOENT") return resolve({ ok: false, reason: "на сервере нет программы age" });
+          resolve({ ok: false, reason: `age: ${String(stderr || err.message).trim().split("\n").pop()?.slice(0, 200)}` });
+        });
+      }),
     freeDisk: () => {
       // Место там, куда пишутся загрузки (обычно тот же диск, что и данные).
       for (const dir of [config.uploadsDir, config.dataDir]) {

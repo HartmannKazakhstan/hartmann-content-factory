@@ -42,6 +42,10 @@ export type Config = {
   aiFake: boolean;
   /** Заглушка Площадок для проверки на ПК (PLATFORMS_FAKE=1): «Подключить» без входа, Публикации выходят на example.test. */
   platformsFake: boolean;
+  /** Открытый ключ age для Резервных копий (тикет 16): `/opt/content-factory/backup.pub`. Закрытого на сервере нет. */
+  backupPubKey: string;
+  /** Программа шифрования копий (тикет 33); на сервере `age` 1.1.1. */
+  age: string;
 };
 
 declare const __BUILD_ID__: string | undefined;
@@ -77,5 +81,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     ffmpeg: env.FFMPEG ?? "ffmpeg",
     aiFake: env.AI_FAKE === "1",
     platformsFake: env.PLATFORMS_FAKE === "1",
+    backupPubKey: env.BACKUP_PUBKEY ?? path.resolve("..", "backup.pub"),
+    age: env.AGE ?? "age",
   };
 }

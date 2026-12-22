@@ -33,7 +33,8 @@ import {
 } from "../../src/domain/settings.ts";
 import { PLATFORMS, type Platform } from "../../src/domain/types.ts";
 import { icons } from "../icons.tsx";
-import { ApiError, ErrorMsg, Seg, api, useApi, useToast } from "../lib.tsx";
+import { ApiError, ErrorMsg, Seg, api, fmtTime, useApi, useToast } from "../lib.tsx";
+import type { BackupView } from "../../src/services/backup.ts";
 import { People } from "./admin.tsx";
 import { Header } from "./shell.tsx";
 
@@ -52,7 +53,7 @@ const SECTION_TITLE: Record<SectionId, string> = {
 };
 
 type Admin = { id: number; name: string; telegramLinked: boolean };
-type Loaded = { settings: S; admins: Admin[]; disk: { freeGb: number; totalGb: number } | null };
+type Loaded = { settings: S; admins: Admin[]; disk: { freeGb: number; totalGb: number } | null; backup: BackupView };
 
 /** Черновик: поля ввода могут временно хранить текст (хештеги, числа) — сервер приводит их к виду при сохранении. */
 type Draft = S;
@@ -154,7 +155,7 @@ export function Settings({ path, go }: { path: string; go: (to: string) => void 
           {draft && sec === "report" && <Report value={draft.report} set={(fn) => set("report", fn)} />}
           {draft && sec === "ideas" && <Ideas value={draft.ideas} set={(fn) => set("ideas", fn)} />}
           {draft && sec === "models" && <Models value={draft.models} set={(fn) => set("models", fn)} />}
-          {draft && data && sec === "storage" && <Storage value={draft.storage} set={(fn) => set("storage", fn)} admins={data.admins} disk={data.disk} />}
+          {draft && data && sec === "storage" && <Storage value={draft.storage} set={(fn) => set("storage", fn)} admins={data.admins} disk={data.disk} backup={data.backup} />}
           {!data && !error && sec !== "ops" && sec !== "notify" && <div className="dim">Загрузка…</div>}
 
           {dirty && (
@@ -585,10 +586,36 @@ function Models({ value, set }: { value: ModelSettings; set: (fn: (v: ModelSetti
 
 // ---------- Хранение и копии
 
-function Storage({ value: s, set, admins, disk }: {
-  value: S["storage"]; set: (fn: (v: S["storage"]) => S["storage"]) => void; admins: Admin[]; disk: Loaded["disk"];
+function Storage({ value: s, set, admins, disk, backup: initial }: {
+  value: S["storage"]; set: (fn: (v: S["storage"]) => S["storage"]) => void; admins: Admin[]; disk: Loaded["disk"]; backup: BackupView;
 }) {
   const first = admins[0];
+  const [b, setB] = useState(initial);
+  useEffect(() => setB(initial), [initial]);
+  const [busy, setBusy] = useState<"now" | "check" | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [toast, show] = useToast();
+  const run = async (what: "now" | "check") => {
+    setBusy(what);
+    setErr(null);
+    try {
+      const r = await api<{ result: any; backup: BackupView }>(`/backups/${what}`, {});
+      setB(r.backup);
+      if (what === "now") show(r.result.ok ? (r.result.telegram === "sent" ? "Копия сделана и отправлена в Telegram" : "Копия сделана, но в Telegram не ушла") : "Копия не сделана");
+      else show(r.result.ok ? "Копии в порядке" : "Проверка нашла проблемы");
+    } catch (e) {
+      setErr(e instanceof ApiError ? e.message : "Сервер не отвечает");
+    } finally {
+      setBusy(null);
+    }
+  };
+  const last = b.last;
+  const lastLine = b.running
+    ? "делается сейчас…"
+    : last
+      ? `последняя ${fmtTime(last.at)}${last.ok ? "" : " — не сделана"}`
+      : "копий ещё не было";
+  const problem = last && !b.running ? (!last.ok ? `Последняя копия не сделана: ${last.error}` : !last.telegram ? `Копия на сервере, но в Telegram не ушла: ${last.tgError ?? "—"}` : null) : null;
   return (
     <section className="card">
       <h2>Хранение и копии</h2>
@@ -596,7 +623,7 @@ function Storage({ value: s, set, admins, disk }: {
         {disk ? <>На сервере свободно <span className="num" style={{ color: "var(--lime)" }}>{String(disk.freeGb).replace(".", ",")} ГБ</span> из {Math.round(disk.totalGb)}</> : "Свободное место узнать не удалось"}
       </div>
       <div style={{ marginTop: 12 }}>
-        <Row title="Удалять файлы Видео" hint="после «Завершено», «Отклонено», «Отозвано»; записи и тексты остаются">
+        <Row title="Удалять файлы Видео" hint="после «Завершено», «Отклонено», «Отозвано»; записи, тексты, ссылки и кадр превью остаются">
           <Seg<string> value={String(s.deleteAfterDays)} onChange={(x) => set((v) => ({ ...v, deleteAfterDays: Number(x) }))}
             options={DELETE_AFTER.map((d) => [String(d), `${d} дней`])} />
         </Row>
@@ -614,10 +641,17 @@ function Storage({ value: s, set, admins, disk }: {
             МБ
           </span>
         </Row>
-        <Row title="Резервная копия" hint="каждую ночь · 7 на сервере, 30 в Telegram · заработает в Части 9">
-          <button type="button" className="btn sm" disabled title="Часть 9 «Резервные копии и хранение»">Сделать сейчас</button>
+        <Row title="Резервная копия"
+          hint={`каждую ночь в ${b.nightAt} · ${lastLine} · на сервере ${b.onServer} из 7, в Telegram ${b.inTelegram} из 30`}>
+          <button type="button" className="btn sm" disabled={!!busy || b.running} onClick={() => run("now")}>{busy === "now" ? "Делаю…" : "Сделать сейчас"}</button>
         </Row>
-        <Row title="Куда присылать копии" hint="личный чат Админа с ботом">
+        {problem && <div className="msg warn" style={{ margin: "4px 0 8px" }}>{problem}</div>}
+        <Row title="Проверка копий"
+          hint={`раз в месяц · ${b.check ? `${fmtTime(b.check.at)} — ${b.check.ok ? "цела" : "есть проблемы"}` : "ещё не было"}`}>
+          <button type="button" className="btn sm" disabled={!!busy} onClick={() => run("check")}>{busy === "check" ? "Проверяю…" : "Проверить"}</button>
+        </Row>
+        {b.check && !b.check.ok && <div className="msg warn" style={{ margin: "4px 0 8px" }}>{b.check.detail}</div>}
+        <Row title="Куда присылать копии" hint={`личный чат Админа с ботом · сейчас: ${b.recipient ?? "некому"}`}>
           <select aria-label="Кому присылать копии" value={s.backupRecipientId ?? ""}
             onChange={(e) => set((v) => ({ ...v, backupRecipientId: e.target.value ? Number(e.target.value) : null }))}>
             <option value="">Первому Админу{first ? ` (${first.name})` : ""}</option>
@@ -625,6 +659,8 @@ function Storage({ value: s, set, admins, disk }: {
           </select>
         </Row>
       </div>
+      <ErrorMsg error={err} />
+      {toast}
     </section>
   );
 }

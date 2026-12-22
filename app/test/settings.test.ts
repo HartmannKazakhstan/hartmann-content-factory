@@ -94,7 +94,7 @@ describe("критерии 1 и 3: вкладки сохраняют значе�
     expect(s.report).toMatchObject({ daily: { enabled: true, time: "09:00" }, weekly: { weekday: 1 }, viralFactor: 2 });
     expect(s.ideas).toMatchObject({ everyDays: 3, time: "10:00", freshDays: 7, minViews: 10000 });
     expect(s.models).toEqual({ transcribe: "gpt-transcribe", texts: "gpt-6-luna", report: "gpt-6-luna", ideas: "gpt-6.2-sol" });
-    expect(s.storage).toMatchObject({ deleteAfterDays: 30, lowDiskGb: 3 });
+    expect(s.storage).toMatchObject({ deleteAfterDays: 30, lowDiskGb: 5 });
     expect(r.json.admins).toHaveLength(1);
   });
 
@@ -161,12 +161,12 @@ describe("критерии 1 и 3: вкладки сохраняют значе�
       redisPing: async () => true,
       httpStatus: async () => 200,
       memory: () => ({ availableMb: 900, swapUsedMb: 0 }),
-      disk: () => ({ freeGb: 4, freePct: 40 }),
+      disk: () => ({ freeGb: 6, freePct: 40 }),
     };
     const disk = async () => (await workerChecks(t.ctx, probe)).find((c) => c.id === "disk")!;
-    expect((await disk()).ok).toBe(true);
-    await admin.post("/api/settings", { settings: { storage: { deleteAfterDays: 30, lowDiskGb: 5, backupRecipientId: null } } });
-    expect(await disk()).toMatchObject({ ok: false, detail: expect.stringContaining("≥ 5 ГБ") });
+    expect((await disk()).ok).toBe(true); // по умолчанию порог 5 ГБ (тикет 33)
+    await admin.post("/api/settings", { settings: { storage: { deleteAfterDays: 30, lowDiskGb: 8, backupRecipientId: null } } });
+    expect(await disk()).toMatchObject({ ok: false, detail: expect.stringContaining("≥ 8 ГБ") });
   });
 
   it("«Мои уведомления»: галочки сохраняются, в Журнале, Telegram — только по галочке", async () => {

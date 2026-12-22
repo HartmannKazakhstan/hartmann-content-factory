@@ -22,7 +22,7 @@ export type Probe = {
 };
 
 /** Пороги. Порог свободного места на диске (ГБ) задаётся в Настройках → «Хранение и копии» (тикет 26). */
-export const LIMITS = { minAvailableMb: 150, maxSwapUsedMb: 1024, minDiskFreeGb: 3, minDiskFreePct: 10 };
+export const LIMITS = { minAvailableMb: 150, maxSwapUsedMb: 1024, minDiskFreeGb: 5, minDiskFreePct: 10 };
 
 /** Порядок строк в панели. */
 export const CHECK_ORDER = ["content-web", "content-worker", "telegram-bot-api", "redis-server", "nginx", "memory", "disk"];

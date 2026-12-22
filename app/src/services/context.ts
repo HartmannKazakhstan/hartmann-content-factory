@@ -26,6 +26,8 @@ export type Ctx = {
   extractFrame: (file: string, out: string, atSec: number) => Promise<FrameResult>;
   /** Свободно на диске с Видео, байт (null — не узнать). В тестах подменяется. */
   freeDisk: () => number | null;
+  /** Зашифровать файл открытым ключом age (Резервные копии, тикет 33). В тестах — заглушка. */
+  encrypt: (input: string, output: string, recipientsFile: string) => Promise<{ ok: true } | { ok: false; reason: string }>;
   /** Адаптеры Площадок вместо настоящих (автотесты, PLATFORMS_FAKE=1). */
   adapters?: Partial<Record<Platform, PlatformAdapter>>;
   /** Бот подхватывает новый токен без перезапуска службы. */

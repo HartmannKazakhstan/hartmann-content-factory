@@ -21,7 +21,9 @@ export function makeCtx(opts: { env?: Record<string, string>; fetchReply?: (url:
     videosDir: path.join(dir, "videos"),
     publicDir: "/нет",
     buildId: "test",
+    backupPubKey: path.join(dir, "backup.pub"),
   };
+  fs.writeFileSync(config.backupPubKey, "age1testpublickey\n");
   const db = openDb(":memory:");
   migrate(db);
   const telegram = new FakeTelegram();
@@ -35,6 +37,8 @@ export function makeCtx(opts: { env?: Record<string, string>; fetchReply?: (url:
   const audio = { result: { ok: true } as AudioResult, calls: [] as string[] };
   // Кадр для превью (ffmpeg): по умолчанию — маленький «JPEG»; тест может сказать «ffmpeg нет».
   const frame = { result: { ok: true } as FrameResult, calls: [] as { file: string; at: number }[] };
+  // Шифрование копии (age): заглушка пишет заголовок age и сам архив как есть — тест «расшифровывает», отрезав заголовок.
+  const encrypt = { reason: null as string | null, calls: [] as string[] };
   const ctx = createCtx(config, db, {
     now: () => now,
     telegram,
@@ -59,6 +63,12 @@ export function makeCtx(opts: { env?: Record<string, string>; fetchReply?: (url:
       if (audio.result.ok) fs.writeFileSync(out, "ID3 fake mp3");
       return audio.result;
     },
+    encrypt: async (input, output, recipients) => {
+      encrypt.calls.push(recipients);
+      if (encrypt.reason) return { ok: false, reason: encrypt.reason };
+      fs.writeFileSync(output, Buffer.concat([Buffer.from(FAKE_AGE_HEADER), fs.readFileSync(input)]));
+      return { ok: true };
+    },
     extractFrame: async (file, out, at) => {
       frame.calls.push({ file, at });
       if (frame.result.ok) fs.writeFileSync(out, Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]));
@@ -77,6 +87,7 @@ export function makeCtx(opts: { env?: Record<string, string>; fetchReply?: (url:
     disk,
     audio,
     frame,
+    encrypt,
     advance: (ms: number) => {
       now = new Date(now.getTime() + ms);
     },
@@ -84,6 +95,10 @@ export function makeCtx(opts: { env?: Record<string, string>; fetchReply?: (url:
 }
 
 export type T = ReturnType<typeof makeCtx>;
+
+/** Заголовок «зашифрованной» заглушкой копии (как у настоящего age, но с телом в открытом виде). */
+export const FAKE_AGE_HEADER = "age-encryption.org/v1\n-> X25519 test\n--- fake\n";
+export const fakeDecrypt = (b: Buffer) => b.subarray(FAKE_AGE_HEADER.length);
 
 /** Панель поверх контекста: запросы как из браузера, cookie запоминаются. */
 export async function makeApp(t: T) {

@@ -180,7 +180,8 @@ export async function runNextPublication(ctx: Ctx, p: Platform): Promise<boolean
     } else {
       const file = currentFile(ctx, v.id);
       const text = textOf(ctx, v.id, p);
-      if (!file || !fs.existsSync(file.path)) result = { ok: false, error: "Файл Видео не найден на сервере" };
+      if (!file || !fs.existsSync(file.path))
+        result = { ok: false, error: file?.deleted_at ? "Файл Видео удалён по сроку хранения" : "Файл Видео не найден на сервере" };
       else if (!text) result = { ok: false, error: "Нет текста для этой Площадки" };
       else {
         ctx.db.prepare("UPDATE publications SET file_version = ? WHERE id = ?").run(file.version, pub.id);

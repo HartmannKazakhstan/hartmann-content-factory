@@ -95,6 +95,11 @@ function isNeeded(ctx: Ctx, r: Row): boolean {
     }
     case "monitor_fail":
       return (ctx.db.prepare("SELECT ok FROM monitor_checks WHERE id = ?").get(r.ref ?? "") as { ok: number } | undefined)?.ok === 0;
+    // Копия: дело сделано, когда после неё была копия, которая и сделалась, и ушла в Telegram.
+    case "backup_error":
+      return !ctx.db.prepare("SELECT 1 FROM backups WHERE id > ? AND status = 'ok' AND tg_sent_at IS NOT NULL").get(Number(r.ref) || 0);
+    case "backup_check_fail":
+      return (ctx.db.prepare("SELECT ok FROM backup_checks ORDER BY id DESC LIMIT 1").get() as { ok: number } | undefined)?.ok === 0;
     default: return false;
   }
 }

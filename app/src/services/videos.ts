@@ -22,7 +22,7 @@ import {
 import { canSeeVideo } from "../domain/permissions.ts";
 import { PLATFORM_NAMES } from "../domain/settings.ts";
 import { PLATFORMS, type Person, type Platform } from "../domain/types.ts";
-import { moveVideo, type VideoStatus } from "../domain/video.ts";
+import { FINAL_VIDEO_STATUSES, moveVideo, type VideoStatus } from "../domain/video.ts";
 import type { NoteRef } from "../domain/notify.ts";
 import { audit } from "./audit.ts";
 import { iso, type Ctx } from "./context.ts";
@@ -69,6 +69,8 @@ export type FileRow = {
   source: "bot" | "panel";
   added_by: number | null;
   created_at: string;
+  /** Файл удалён по сроку хранения (тикет 33); запись и кадр превью остаются. */
+  deleted_at: string | null;
 };
 
 export type NewFile = { path: string; name: string; size: number; probe: ProbeInfo; telegramFileId?: string | null };
@@ -388,7 +390,12 @@ export function videoView(ctx: Ctx, viewer: PersonRow, id: number) {
       source: f.source,
       addedBy: f.added_by ? who.get(f.added_by) ?? "—" : "—",
       createdAt: f.created_at,
+      deletedAt: f.deleted_at,
     })),
+    // Когда файлы удалятся по сроку хранения (тикет 33): только у Завершено / Отклонено / Отозвано.
+    filesDeleteAt: FINAL_VIDEO_STATUSES.includes(v.status)
+      ? iso(new Date(Date.parse(v.status_at) + getSection(ctx, "storage").deleteAfterDays * 86_400_000))
+      : null,
     texts: textsView(ctx, viewer, v),
     approval: approvalView(ctx, viewer, v),
     publications: publicationsView(ctx, viewer, v),
@@ -417,6 +424,7 @@ export function fileFor(ctx: Ctx, viewer: PersonRow, id: number, version?: numbe
   const f = version
     ? (ctx.db.prepare("SELECT * FROM video_files WHERE video_id = ? AND version = ?").get(v.id, version) as FileRow | undefined)
     : currentFile(ctx, v.id);
+  if (f?.deleted_at) throw new UserError("Файл удалён по сроку хранения", "not_found", 404);
   if (!f || !fs.existsSync(f.path)) throw new UserError("Файл не найден", "not_found", 404);
   return f;
 }
