@@ -3,7 +3,6 @@
 // Instagram: контейнер REELS по ссылке → ждём FINISHED → media_publish. Токен пользователя Facebook.
 // Threads: контейнер VIDEO по ссылке → ждём FINISHED → threads_publish. Токен Threads.
 import fs from "node:fs";
-import { Readable } from "node:stream";
 import { PlatformError, failure, type PlatformAdapter, type PublishInput, type PublishResult, type UpdateResult } from "./adapter.ts";
 import { form, http, metaError, sleep as realSleep, type Fetch } from "./http.ts";
 
@@ -16,7 +15,7 @@ export const META_SCOPES = [
   "pages_show_list", "pages_read_engagement", "pages_manage_posts", "instagram_basic", "instagram_content_publish",
   "business_management", "instagram_manage_insights", "read_insights",
 ];
-export const THREADS_SCOPES = ["threads_basic", "threads_content_publish", "threads_manage_insights"];
+export const THREADS_SCOPES = ["threads_basic", "threads_content_publish", "threads_manage_insights", "threads_delete"];
 
 export type Deps = {
   fetch: Fetch;
@@ -64,9 +63,8 @@ export class FacebookAdapter implements PlatformAdapter {
         const up = await http(this.d.fetch, `https://rupload.facebook.com/video-upload/${GRAPH_VERSION}/${videoId}`, {
           method: "POST",
           headers: { authorization: `OAuth ${token}`, offset: "0", file_size: String(i.size) },
-          body: Readable.toWeb(fs.createReadStream(i.videoPath)) as any,
-          // @ts-expect-error — Node fetch: тело-поток требует duplex
-          duplex: "half",
+          // Файл целиком как Blob: fetch шлёт Content-Length (поток уходит chunked — rupload отвечает 400).
+          body: await fs.openAsBlob(i.videoPath),
         }, 60 * 60_000);
         if (up.status !== 200 || up.body?.success === false) throw metaError(up, "Facebook: файл не принят");
         const fin = await http(this.d.fetch, `${FB}/${page}/video_reels`, form({
@@ -91,6 +89,18 @@ export class FacebookAdapter implements PlatformAdapter {
         return st.video_status === "ready" || st.publishing_phase?.status === "complete";
       });
       return { ok: true, externalId: videoId, url: url ?? `https://www.facebook.com/${videoId}` };
+    } catch (e) {
+      return failure(e);
+    }
+  }
+
+  /** Удалить видео / Reels Страницы. */
+  async remove(id: string): Promise<UpdateResult> {
+    try {
+      const token = need(this.d, "META_PAGE_TOKEN", "Facebook");
+      const r = await http(this.d.fetch, `${FB}/${id}?${new URLSearchParams({ access_token: token })}`, { method: "DELETE" });
+      if (r.status !== 200 || r.body?.success === false) throw metaError(r, "Facebook: видео не удалено");
+      return { ok: true };
     } catch (e) {
       return failure(e);
     }
@@ -165,6 +175,24 @@ export class ThreadsAdapter implements PlatformAdapter {
       const id = String(p.body.id);
       const m = await http(this.d.fetch, `${TH}/${id}?${new URLSearchParams({ fields: "permalink", access_token: token })}`);
       return { ok: true, externalId: id, url: m.body?.permalink ?? null };
+    } catch (e) {
+      return failure(e);
+    }
+  }
+
+  /** Удалить пост (разрешение threads_delete — после переподключения Threads). */
+  async remove(id: string): Promise<UpdateResult> {
+    try {
+      const token = need(this.d, "THREADS_TOKEN", "Threads");
+      const r = await http(this.d.fetch, `${TH}/${id}?${new URLSearchParams({ access_token: token })}`, { method: "DELETE" });
+      if (r.status !== 200 || r.body?.success === false) {
+        const e = metaError(r, "Threads: пост не удалён");
+        if (r.body?.error?.code === 10 || /permission/i.test(e.message)) {
+          throw new PlatformError("Threads: нет разрешения на удаление — переподключите Threads в Настройках и повторите");
+        }
+        throw e;
+      }
+      return { ok: true };
     } catch (e) {
       return failure(e);
     }

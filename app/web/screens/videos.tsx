@@ -41,7 +41,7 @@ export function statusTone(status: string): string {
 
 const PUB_DOT: Record<string, [string, string]> = {
   published: ["ok", "вышла"], error: ["er", "ошибка"], waiting_connection: ["er", "ждёт подключения"], publishing: ["go", "публикуется"],
-  scheduled: ["wt", "запланирована"], cancelled: ["", "отменена"],
+  scheduled: ["wt", "запланирована"], cancelled: ["", "отменена"], deleted: ["", "удалена"],
 };
 
 function Dots({ platforms, pubs }: { platforms: Platform[]; pubs?: Partial<Record<Platform, string>> }) {
@@ -211,7 +211,7 @@ export type VideoFull = Card & {
 /** Публикация на Площадке (тикет 30). */
 export type Pub = {
   id: number;
-  status: "scheduled" | "publishing" | "published" | "error" | "waiting_connection" | "cancelled";
+  status: "scheduled" | "publishing" | "published" | "error" | "waiting_connection" | "cancelled" | "deleted";
   statusLabel: string;
   scheduledAt: string;
   nextAttemptAt: string | null;
@@ -225,7 +225,8 @@ export type Pub = {
   editAfter: boolean;
   updateLabel: string | null;
   noEditNote: string | null;
-  can: { retry: boolean; cancel: boolean; updateText: boolean; connect: boolean };
+  noDeleteNote: string | null;
+  can: { retry: boolean; cancel: boolean; updateText: boolean; connect: boolean; delete: boolean };
 };
 
 export type Decision = { kind: string; label: string; comment: string; by: string; fileVersion: number | null; at: string };
@@ -453,7 +454,7 @@ type Act = (key: string, path: string, body: unknown, done?: string) => Promise<
 
 const LANG_NAME: Record<string, string> = { ru: "русский", kk: "казахский", kz: "казахский", en: "английский" };
 
-type PubAct = (id: number, what: "retry" | "cancel" | "text", body: unknown, done?: string) => Promise<boolean>;
+type PubAct = (id: number, what: "retry" | "cancel" | "text" | "delete", body: unknown, done?: string) => Promise<boolean>;
 
 const plural = (n: number) => (n === 1 ? "Площадка" : n >= 2 && n <= 4 ? "Площадки" : "Площадок");
 
@@ -498,23 +499,26 @@ function TextsBlock({ v, busy, error, act, pubAct, go }: { v: VideoFull; busy: s
   );
 }
 
-const PUB_TONE: Record<Pub["status"], string> = { scheduled: "pl", publishing: "go", published: "ok", error: "er", waiting_connection: "wt", cancelled: "" };
+const PUB_TONE: Record<Pub["status"], string> = { scheduled: "pl", publishing: "go", published: "ok", error: "er", waiting_connection: "wt", cancelled: "", deleted: "" };
 
 /** Строка под названием Площадки: когда вышла, когда выйдет, какая попытка. */
 function pubWhen(p: Pub): string {
   if (p.status === "published") return `вышла ${fmtTime(p.publishedAt!)}${p.textUpdatedAt ? ` · текст обновлён ${fmtTime(p.textUpdatedAt)}` : ""}`;
+  if (p.status === "scheduled" && p.attempts) return `повтор ${p.attempts} из 3 · ${p.nextAttemptAt ? fmtTime(p.nextAttemptAt) : "сейчас"}`;
   if (p.status === "scheduled") return new Date(p.scheduledAt).getTime() <= Date.now() + 30_000 ? "выходит сейчас" : `выход ${fmtTime(p.scheduledAt)}`;
-  if (p.status === "publishing") return p.attempts ? `повтор ${p.attempts} из 3 · ${p.nextAttemptAt ? fmtTime(p.nextAttemptAt) : "сейчас"}` : p.method === "buffer" ? "загрузка через Buffer" : "загрузка на Площадку";
+  if (p.status === "publishing") return p.attempts ? `повтор ${p.attempts} из 3 · сейчас` : p.method === "buffer" ? "загрузка через Buffer" : "загрузка на Площадку";
   if (p.status === "error") return `попыток: ${p.attempts}`;
   if (p.status === "waiting_connection") return p.error ?? "Площадка не подключена";
+  if (p.status === "deleted") return "удалена с Площадки";
   return "отменена";
 }
 
 function TextCard({ v, item: i, busy, act, pub, pubAct, go }: { v: VideoFull; item: TextItem; busy: string | null; act: Act; pub?: Pub; pubAct: PubAct; go: (to: string) => void }) {
   const [edit, setEdit] = useState<{ title: string; body: string; signature: string; hashtags: string } | null>(null);
   const [confirmCancel, setConfirmCancel] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const out = pub?.status === "published" || pub?.status === "publishing";
-  const can = v.texts.can.edit && !out && pub?.status !== "cancelled";
+  const can = v.texts.can.edit && !out && pub?.status !== "cancelled" && pub?.status !== "deleted";
   const canUpdate = !!pub?.can.updateText;
   const max = MAX_CHARS[i.platform];
   const draftTags = edit ? edit.hashtags.split(/[\s,;]+/).filter(Boolean).map((w) => (w.startsWith("#") ? w : `#${w}`)) : [];
@@ -540,11 +544,11 @@ function TextCard({ v, item: i, busy, act, pub, pubAct, go }: { v: VideoFull; it
           : i.working
             ? <span className="pill go" style={{ marginLeft: "auto" }}>ИИ пишет…</span>
             : <span className={`pill num ${len > max ? "er" : ""}`} style={{ marginLeft: "auto" }} title="Символов в посте / лимит Площадки">{len} / {max}</span>}
-        {pub?.url && <a className="open" href={pub.url} target="_blank" rel="noopener noreferrer">Открыть<svg viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6" /></svg></a>}
+        {pub?.url && pub.status !== "deleted" && <a className="open" href={pub.url} target="_blank" rel="noopener noreferrer">Открыть<svg viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6" /></svg></a>}
       </div>
       {pub?.status === "publishing" && <div className="pbar" aria-hidden><div /></div>}
       {pub?.status === "error" && <div className="errbox"><small>Что случилось</small>{pub.error}. Сервис повторил 3 раза за 30 минут.</div>}
-      {pub?.status === "publishing" && pub.attempts > 0 && pub.error && <div className="errbox"><small>Попытка {pub.attempts} не удалась · повтор через 10 мин</small>{pub.error}</div>}
+      {(pub?.status === "scheduled" || pub?.status === "publishing") && pub.attempts > 0 && pub.error && <div className="errbox"><small>Попытка {pub.attempts} не удалась · повтор через 10 мин</small>{pub.error}</div>}
       {i.error && <div className="errbox"><small>Не удалось переписать</small>{i.error}</div>}
       {edit ? (
         <div className="stack" style={{ gap: 10 }}>
@@ -569,15 +573,22 @@ function TextCard({ v, item: i, busy, act, pub, pubAct, go }: { v: VideoFull; it
       ) : (
         <div className="sub">Текст появится, когда ИИ закончит.</div>
       )}
-      {pub?.status === "published" && pub.noEditNote && <div className="warn">{icon.warn}{pub.noEditNote}</div>}
+      {pub?.status === "published" && (pub.noEditNote || pub.noDeleteNote) && (
+        <div className="warn">{icon.warn}{pub.noEditNote && pub.noDeleteNote
+          ? `${PLATFORM_NAMES[i.platform]}: править и удалять вышедший пост можно только в приложении.`
+          : pub.noEditNote ?? pub.noDeleteNote}</div>
+      )}
       {pub?.status === "waiting_connection" && <div className="warn">{icon.warn}Публикация выйдет сама сразу после подключения Площадки.</div>}
-      {!edit && i.body && (can || canUpdate || pub?.can.cancel || pub?.can.retry || pub?.can.connect) && (
+      {!edit && i.body && (can || canUpdate || pub?.can.cancel || pub?.can.retry || pub?.can.connect || pub?.can.delete) && (
         <div className="acts">
           {(can || canUpdate) && <button className="btn sm" disabled={i.working} onClick={() => setEdit({ title: i.title, body: i.body, signature: i.signature, hashtags: i.hashtags.join(" ") })}>{icon.edit}Править тексты</button>}
           {can && <button className="btn sm ai" disabled={i.working || !!busy} onClick={() => act(`rw-${i.platform}`, `/${i.platform}/rewrite`, {}, `${PLATFORM_NAMES[i.platform]}: ИИ пишет другой вариант`)}>{icon.redo}Переписать ИИ</button>}
           {pub?.can.cancel && (confirmCancel
             ? <><button className="btn sm" onClick={() => setConfirmCancel(false)}>Нет</button><button className="btn sm r" disabled={!!busy} onClick={async () => { if (await pubAct(pub.id, "cancel", {}, `${PLATFORM_NAMES[i.platform]}: Публикация отменена`)) setConfirmCancel(false); }}>Да, отменить</button></>
             : <button className="btn sm r" onClick={() => setConfirmCancel(true)}>Отменить</button>)}
+          {pub?.can.delete && (confirmDelete
+            ? <><button className="btn sm" onClick={() => setConfirmDelete(false)}>Нет</button><button className="btn sm r" disabled={!!busy} onClick={async () => { if (await pubAct(pub.id, "delete", {}, `${PLATFORM_NAMES[i.platform]}: пост удалён`)) setConfirmDelete(false); }}>Да, удалить пост</button></>
+            : <button className="btn sm r" onClick={() => setConfirmDelete(true)}>Удалить с Площадки</button>)}
           <span className="sp" />
           {pub?.can.retry && <button className="btn sm p" disabled={!!busy} onClick={() => pubAct(pub.id, "retry", {}, `${PLATFORM_NAMES[i.platform]}: повторяем`)}>{icon.redo}Повторить</button>}
           {pub?.can.connect && <button className="btn sm p" onClick={() => go(`/settings/platforms?p=${encodeURIComponent(PLATFORM_NAMES[i.platform])}`)}>Подключить {PLATFORM_NAMES[i.platform]}</button>}

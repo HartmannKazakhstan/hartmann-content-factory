@@ -6,8 +6,8 @@ import path from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { accessState } from "../src/domain/publication.ts";
 import type { Platform } from "../src/domain/types.ts";
-import { FakeAdapter } from "../src/platforms/adapter.ts";
-import { parseJsonSafe } from "../src/platforms/http.ts";
+import { FakeAdapter, failure } from "../src/platforms/adapter.ts";
+import { metaError, parseJsonSafe } from "../src/platforms/http.ts";
 import { getPerson } from "../src/services/people.ts";
 import { getConnection, renewAccess } from "../src/services/platforms.ts";
 import { mediaUrl, publicationsOf, runNextPublication } from "../src/services/publications.ts";
@@ -24,6 +24,12 @@ describe("правила", () => {
     expect(j.user_id).toBe("17841400000000719");
     expect(j.n).toBe(12);
     expect(j.s).toBe("a 12345678901234567 b");
+  });
+  it("ошибки видны полностью: debug_info rupload, причина сбоя связи", () => {
+    const e = metaError({ status: 400, body: { debug_info: { retriable: false, message: "Missing file_size header" } }, headers: new Headers() }, "Facebook: файл не принят");
+    expect(e.message).toBe("Facebook: файл не принят: Missing file_size header");
+    const err = new TypeError("fetch failed", { cause: Object.assign(new Error("read ECONNRESET"), { code: "ECONNRESET" }) });
+    expect(failure(err).error).toBe("сбой связи: fetch failed (ECONNRESET: read ECONNRESET)");
   });
   it("доступ: продлить за 10 дней, предупредить за 7, истёк", () => {
     const now = new Date("2026-12-22T00:00:00Z");
@@ -105,7 +111,7 @@ describe("Публикации", () => {
     const id = await newVideo(["facebook", "telegram"]);
     await runAll();
     expect(pub(id, "telegram").status).toBe("published");
-    expect(pub(id, "facebook")).toMatchObject({ status: "publishing", attempts: 1 });
+    expect(pub(id, "facebook")).toMatchObject({ status: "scheduled", attempts: 1 });
     for (let i = 0; i < 3; i++) {
       await runAll(); // рано — ждёт 10 минут
       t.advance(10 * 60_000);
@@ -182,6 +188,52 @@ describe("Публикации", () => {
     expect(fakes.youtube.calls).toHaveLength(0);
     expect(getVideo(t.ctx, id)!.status).toBe("completed");
     expect((await admin.post(`/api/publications/${pub(id, "telegram").id}/cancel`, {})).status).toBe(400);
+  });
+
+  it("ждёт автоповтора — «Запланирована», её можно отменить, повтора не будет", async () => {
+    fakes.facebook.script = [{ ok: false, error: "Facebook: файл не принят: HTTP 400" }];
+    const id = await newVideo(["facebook"]);
+    await runAll();
+    const card = (await admin.get(`/api/videos/${id}`)).json;
+    expect(card.publications.facebook).toMatchObject({ status: "scheduled", attempts: 1, can: { cancel: true } });
+    const r = await admin.post(`/api/publications/${pub(id, "facebook").id}/cancel`, {});
+    expect(r.status).toBe(200);
+    t.advance(15 * 60_000);
+    await runAll();
+    expect(fakes.facebook.calls).toHaveLength(1);
+    expect(pub(id, "facebook").status).toBe("cancelled");
+  });
+
+  it("одобренное до обновления Видео без Публикаций само не выходит", async () => {
+    const id = await newVideo(["youtube"]);
+    t.db.prepare("DELETE FROM publications WHERE video_id = ?").run(id); // как Видео, одобренные до Части 6
+    await runAll();
+    expect(fakes.youtube.calls).toHaveLength(0);
+    expect(publicationsOf(t.ctx, id)).toHaveLength(0);
+  });
+
+  it("«Удалить с Площадки»: YouTube удаляется через API; Instagram — пометка; не Админ не может", async () => {
+    const id = await newVideo(["youtube", "instagram"]);
+    await runAll();
+    let card = (await admin.get(`/api/videos/${id}`)).json;
+    expect(card.publications.youtube.can.delete).toBe(true);
+    expect(card.publications.instagram).toMatchObject({ can: { delete: false }, noDeleteNote: expect.stringMatching(/в приложении/) });
+    const r = await admin.post(`/api/publications/${pub(id, "youtube").id}/delete`, {});
+    expect(r.status).toBe(200);
+    expect(fakes.youtube.removed).toEqual([pub(id, "youtube").external_id]);
+    expect(r.json.publications.youtube).toMatchObject({ status: "deleted", statusLabel: "Удалена" });
+    expect((await admin.post(`/api/publications/${pub(id, "instagram").id}/delete`, {})).status).toBe(400);
+    expect((await admin.post(`/api/publications/${pub(id, "youtube").id}/delete`, {})).status).toBe(400); // уже удалена
+    const log = t.db.prepare("SELECT summary FROM audit_log WHERE action = 'publication_deleted'").get() as { summary: string };
+    expect(log.summary).toMatch(/YouTube: пост удалён/);
+    // Ошибка Площадки — Публикация остаётся «Вышла»
+    const id2 = await newVideo(["telegram"]);
+    await runAll();
+    fakes.telegram.removeScript = [{ ok: false, error: "Bad Request: message can't be deleted" }];
+    const e = await admin.post(`/api/publications/${pub(id2, "telegram").id}/delete`, {});
+    expect(e.status).toBe(400);
+    expect(e.json.message).toMatch(/Telegram-канал не удалил пост/);
+    expect(pub(id2, "telegram").status).toBe("published");
   });
 
   it("Buffer: пост ещё публикуется — спрашиваем позже, не считая это неудачей", async () => {

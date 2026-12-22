@@ -33,6 +33,8 @@ export interface PlatformAdapter {
   poll?(externalId: string): Promise<PublishResult>;
   /** Обновить текст вышедшей Публикации (YouTube, Facebook, Telegram — тикет 14). */
   updateText?(externalId: string, input: { title: string; text: string; hashtags: string[] }): Promise<UpdateResult>;
+  /** Удалить вышедший пост (YouTube, Facebook, Telegram, Threads). */
+  remove?(externalId: string): Promise<UpdateResult>;
 }
 
 /** Ошибка Площадки внутри адаптера: accessExpired — доступ истёк или отозван (Публикация ждёт подключения). */
@@ -50,7 +52,10 @@ export function failure(e: unknown): { ok: false; error: string; accessExpired?:
   if (e instanceof PlatformError) return { ok: false, error: e.message, accessExpired: e.accessExpired };
   const err = e as Error;
   if (err?.name === "TimeoutError" || err?.name === "AbortError") return { ok: false, error: "Площадка не ответила вовремя" };
-  return { ok: false, error: `сбой связи: ${err?.message ?? String(e)}`.slice(0, 300) };
+  // fetch прячет настоящую причину (ECONNRESET, ETIMEDOUT, DNS…) в cause.
+  const cause = (err as any)?.cause;
+  const why = cause ? ` (${[cause.code, cause.message].filter(Boolean).join(": ")})` : "";
+  return { ok: false, error: `сбой связи: ${err?.message ?? String(e)}${why}`.slice(0, 300) };
 }
 
 /** Заглушка для тестов и локального запуска: отвечает по сценарию, запоминает вызовы. */
@@ -58,6 +63,8 @@ export class FakeAdapter implements PlatformAdapter {
   calls: PublishInput[] = [];
   updates: { externalId: string; text: string; title: string }[] = [];
   updateScript: UpdateResult[] = [];
+  removed: string[] = [];
+  removeScript: UpdateResult[] = [];
   constructor(
     readonly platform: Platform,
     public script: PublishResult[] = [],
@@ -72,5 +79,9 @@ export class FakeAdapter implements PlatformAdapter {
   async updateText(externalId: string, input: { title: string; text: string }): Promise<UpdateResult> {
     this.updates.push({ externalId, text: input.text, title: input.title });
     return this.updateScript.shift() ?? { ok: true };
+  }
+  async remove(externalId: string): Promise<UpdateResult> {
+    this.removed.push(externalId);
+    return this.removeScript.shift() ?? { ok: true };
   }
 }

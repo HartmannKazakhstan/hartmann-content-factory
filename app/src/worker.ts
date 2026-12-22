@@ -5,7 +5,7 @@ import { createCtx } from "./services/create-ctx.ts";
 import { cleanupOld } from "./services/audit.ts";
 import { enqueueOrphans, resetStaleJobs, runNextTextJob } from "./services/texts.ts";
 import { recordChecks, runChecks, systemProbe, workerChecks } from "./services/monitor.ts";
-import { resetStalePublications, runNextPublication, scheduleMissing } from "./services/publications.ts";
+import { resetStalePublications, runNextPublication } from "./services/publications.ts";
 import { renewAccess } from "./services/platforms.ts";
 import { PLATFORMS, type Platform } from "./domain/types.ts";
 
@@ -50,8 +50,7 @@ timers.push(setInterval(texts, 3000));
 // Публикации (тикет 30): по одной на Площадку за раз, Площадки — параллельно. Раз в 15 с.
 const stalePubs = resetStalePublications(ctx);
 if (stalePubs) console.log(`публикации: возвращено в очередь после перезапуска — ${stalePubs}`);
-const planned = scheduleMissing(ctx);
-if (planned) console.log(`публикации: запланировано для уже одобренных Видео — ${planned}`);
+// Публикации создаются только при Одобрении (approval.ts, texts.ts). Старые одобренные Видео сами не выходят.
 const pubBusy = new Set<Platform>();
 const publish = () => {
   for (const p of PLATFORMS) {

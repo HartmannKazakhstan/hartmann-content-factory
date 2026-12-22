@@ -6,7 +6,7 @@ import { PLATFORMS, type Platform } from "../domain/types.ts";
 import type { Ctx } from "../services/context.ts";
 import { UserError, resolveSession } from "../services/people.ts";
 import { connectBuffer, connectTelegram, connectionsView, disconnect, finishConnect, startConnect } from "../services/platforms.ts";
-import { cancelPublication, mediaFile, retryPublication, updatePublishedText } from "../services/publications.ts";
+import { cancelPublication, deletePublished, mediaFile, retryPublication, updatePublishedText } from "../services/publications.ts";
 import { videoView } from "../services/videos.ts";
 import { SESSION_COOKIE, meta, requireAdmin, requireAuth, str } from "./http.ts";
 
@@ -83,6 +83,10 @@ export function platformRoutes(app: FastifyInstance, ctx: Ctx) {
   });
   app.post("/api/publications/:id/cancel", { preHandler: requireAuth }, async (req) => {
     await cancelPublication(ctx, req.person!, pubId(req), req.ip);
+    return cardOf(req);
+  });
+  app.post("/api/publications/:id/delete", { preHandler: requireAuth }, async (req) => {
+    await deletePublished(ctx, req.person!, pubId(req), req.ip);
     return cardOf(req);
   });
   app.post("/api/publications/:id/text", { preHandler: requireAuth }, async (req) => {

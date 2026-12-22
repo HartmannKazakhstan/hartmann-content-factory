@@ -6,8 +6,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { canEditPublication } from "../domain/permissions.ts";
 import {
-  FINAL_PUBLICATION_STATUSES, NO_EDIT_NOTE, PUBLICATION_STATUS_LABEL, RETRY_DELAY_MS, UPDATE_LABEL, afterFailedAttempt,
-  canEditPublishedTexts, movePublication, type PublicationStatus,
+  FINAL_PUBLICATION_STATUSES, NO_DELETE_NOTE, NO_EDIT_NOTE, PUBLICATION_STATUS_LABEL, RETRY_DELAY_MS, UPDATE_LABEL, afterFailedAttempt,
+  canDeletePublished, canEditPublishedTexts, movePublication, type PublicationStatus,
 } from "../domain/publication.ts";
 import { PLATFORM_NAMES } from "../domain/settings.ts";
 import { pickPublishTime, type TimeChoice } from "../domain/slots.ts";
@@ -52,7 +52,7 @@ export function publicationsOf(ctx: Ctx, videoId: number): PublicationRow[] {
 const getPublication = (ctx: Ctx, id: number) => ctx.db.prepare("SELECT * FROM publications WHERE id = ?").get(id) as PublicationRow | undefined;
 
 export function anyPublished(ctx: Ctx, videoId: number): boolean {
-  return !!ctx.db.prepare("SELECT 1 FROM publications WHERE video_id = ? AND status IN ('published', 'publishing') LIMIT 1").get(videoId);
+  return !!ctx.db.prepare("SELECT 1 FROM publications WHERE video_id = ? AND status IN ('published', 'publishing', 'deleted') LIMIT 1").get(videoId);
 }
 
 // ---------- план выхода
@@ -90,12 +90,6 @@ export function schedulePublications(ctx: Ctx, videoId: number): number {
     n++;
   }
   return n;
-}
-
-/** Видео одобрено раньше, чем появилась Часть 6 (или план не создался): создать недостающие Публикации. */
-export function scheduleMissing(ctx: Ctx): number {
-  const rows = ctx.db.prepare("SELECT id FROM videos WHERE status = 'approved'").all() as { id: number }[];
-  return rows.reduce((n, r) => n + schedulePublications(ctx, r.id), 0);
 }
 
 // ---------- подписанная ссылка на файл (24 ч): Instagram, Threads, Buffer, длинное видео Facebook забирают его сами
@@ -232,9 +226,10 @@ async function applyResult(ctx: Ctx, pub: PublicationRow, v: VideoRow, r: Publis
   }
   const attempt = pub.attempts + 1;
   const next = afterFailedAttempt(attempt, false);
-  if (next === "publishing") {
-    ctx.db.prepare("UPDATE publications SET attempts = ?, error = ?, started_at = NULL, external_id = NULL, next_attempt_at = ?, updated_at = ? WHERE id = ?")
-      .run(attempt, r.error, iso(new Date(ctx.now().getTime() + RETRY_DELAY_MS)), now, pub.id);
+  if (next === "scheduled") {
+    // Ждёт автоповтора — «Запланирована», её можно отменить.
+    ctx.db.prepare("UPDATE publications SET status = ?, attempts = ?, error = ?, started_at = NULL, external_id = NULL, next_attempt_at = ?, updated_at = ? WHERE id = ?")
+      .run(movePublication("publishing", "scheduled"), attempt, r.error, iso(new Date(ctx.now().getTime() + RETRY_DELAY_MS)), now, pub.id);
     audit(ctx, SERVICE, "publication_retry", `Видео №${v.id} «${v.title}», ${name}: попытка ${attempt} не удалась — ${r.error}. Повтор через 10 мин`);
     return;
   }
@@ -289,7 +284,7 @@ export function retryPublication(ctx: Ctx, actor: PersonRow, id: number, ip?: st
   }
   const now = iso(ctx.now());
   ctx.db.prepare("UPDATE publications SET status = ?, attempts = 0, error = NULL, next_attempt_at = ?, started_at = NULL, updated_at = ? WHERE id = ?")
-    .run(movePublication(pub.status, "publishing"), now, now, pub.id);
+    .run(movePublication(pub.status, "scheduled"), now, now, pub.id);
   audit(ctx, actorOf(actor, ip), "publication_retry_manual", `Видео №${v.id} «${v.title}», ${PLATFORM_NAMES[pub.platform]}: «Повторить»`);
 }
 
@@ -305,6 +300,26 @@ export async function cancelPublication(ctx: Ctx, actor: PersonRow, id: number, 
     .run(movePublication(pub.status, "cancelled"), actor.id, now, pub.id);
   audit(ctx, actorOf(actor, ip), "publication_cancelled", `Видео №${v.id} «${v.title}», ${PLATFORM_NAMES[pub.platform]}: Публикация отменена`);
   await maybeComplete(ctx, v.id);
+}
+
+/** «Удалить с Площадки» — только Админ: вышедший пост удаляется через API, Публикация — «Удалена». */
+export async function deletePublished(ctx: Ctx, admin: PersonRow, id: number, ip?: string): Promise<void> {
+  const { pub, v } = editablePublication(ctx, admin, id);
+  if (admin.role !== "admin") throw new UserError("Удалить вышедший пост может только Админ", "forbidden", 403);
+  if (pub.status !== "published") throw new UserError("Публикация не вышла — удалять нечего");
+  if (!canDeletePublished(pub.platform)) throw new UserError(NO_DELETE_NOTE[pub.platform] ?? "Эта Площадка не даёт удалить пост");
+  if (!pub.external_id) throw new UserError("Нет id поста на Площадке — удалите в приложении Площадки");
+  const adapter = adapterFor(ctx, pub.platform);
+  if (!adapter.remove) throw new UserError("Эта Площадка не даёт удалить пост");
+  const r = await adapter.remove(pub.external_id);
+  if (!r.ok) {
+    if (r.accessExpired) await markExpired(ctx, pub.platform, r.error);
+    throw new UserError(`${PLATFORM_NAMES[pub.platform]} не удалил пост: ${r.error}`);
+  }
+  const now = iso(ctx.now());
+  ctx.db.prepare("UPDATE publications SET status = ?, cancelled_by = ?, updated_at = ? WHERE id = ?")
+    .run(movePublication(pub.status, "deleted"), admin.id, now, pub.id);
+  audit(ctx, actorOf(admin, ip), "publication_deleted", `Видео №${v.id} «${v.title}», ${PLATFORM_NAMES[pub.platform]}: пост удалён с Площадки${pub.url ? ` (${pub.url})` : ""}`);
 }
 
 /** Правка текста вышедшей Публикации (YouTube, Facebook, Telegram — тикет 14): сохранить и обновить на Площадке. */
@@ -372,7 +387,9 @@ export function publicationsView(ctx: Ctx, viewer: PersonRow, v: VideoRow) {
         cancel: ["scheduled", "error", "waiting_connection"].includes(p.status) && canEditPublication(me, ref, p),
         updateText: p.status === "published" && viewer.role === "admin" && canEditPublishedTexts(p.platform) && !!p.external_id,
         connect: p.status === "waiting_connection" && viewer.role === "admin",
+        delete: p.status === "published" && viewer.role === "admin" && canDeletePublished(p.platform) && !!p.external_id,
       },
+      noDeleteNote: p.status === "published" && viewer.role === "admin" ? NO_DELETE_NOTE[p.platform] ?? null : null,
     }];
   }));
 }
@@ -380,5 +397,5 @@ export function publicationsView(ctx: Ctx, viewer: PersonRow, v: VideoRow) {
 /** Тексты Площадки уже нельзя менять обычной правкой: Публикация выходит или вышла. */
 export function textLocked(ctx: Ctx, videoId: number, p: Platform): boolean {
   const row = ctx.db.prepare("SELECT status FROM publications WHERE video_id = ? AND platform = ?").get(videoId, p) as { status: PublicationStatus } | undefined;
-  return !!row && (row.status === "publishing" || row.status === "published");
+  return !!row && (row.status === "publishing" || row.status === "published" || row.status === "deleted");
 }

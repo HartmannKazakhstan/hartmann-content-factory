@@ -109,4 +109,16 @@ export class YouTubeAdapter implements PlatformAdapter {
       return failure(e);
     }
   }
+
+  /** Удалить видео с канала (scope youtube.force-ssl). 204 — удалено, 404 — его уже нет. */
+  async remove(id: string): Promise<UpdateResult> {
+    try {
+      const token = await googleAccessToken(this.d);
+      const r = await http(this.d.fetch, `${API}/videos?id=${encodeURIComponent(id)}`, { method: "DELETE", headers: { authorization: `Bearer ${token}` } });
+      if (r.status !== 204 && r.status !== 200 && r.status !== 404) throw ytError(r, "YouTube: видео не удалено");
+      return { ok: true };
+    } catch (e) {
+      return failure(e);
+    }
+  }
 }

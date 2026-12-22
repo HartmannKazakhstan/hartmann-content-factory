@@ -94,4 +94,16 @@ export class TelegramChannelAdapter implements PlatformAdapter {
       return failure(e);
     }
   }
+
+  async remove(id: string): Promise<UpdateResult> {
+    try {
+      await call(this.d, "deleteMessage", { chat_id: this.d.chatId, message_id: Number(id) }).catch((e) => {
+        if (/message to delete not found/i.test((e as Error).message)) return null; // уже удалено
+        throw e;
+      });
+      return { ok: true };
+    } catch (e) {
+      return failure(e);
+    }
+  }
 }

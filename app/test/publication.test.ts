@@ -3,8 +3,8 @@ import { afterFailedAttempt, canEditPublishedTexts, canMovePublication } from ".
 
 describe("статусы Публикации", () => {
   it("3 автоповтора, потом Ошибка", () => {
-    expect(afterFailedAttempt(1, false)).toBe("publishing");
-    expect(afterFailedAttempt(3, false)).toBe("publishing");
+    expect(afterFailedAttempt(1, false)).toBe("scheduled");
+    expect(afterFailedAttempt(3, false)).toBe("scheduled");
     expect(afterFailedAttempt(4, false)).toBe("error");
   });
   it("истёк доступ → Ждёт подключения Площадки, после переподключения — снова в план", () => {

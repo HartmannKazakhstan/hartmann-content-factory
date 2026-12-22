@@ -38,7 +38,8 @@ export const form = (params: Record<string, string>) => ({
 export function metaError(r: HttpResult, what: string): PlatformError {
   const e = r.body?.error ?? {};
   const expired = e.code === 190 || e.type === "OAuthException" && [458, 459, 460, 463, 464, 467].includes(e.error_subcode) || r.status === 401;
-  const msg = e.error_user_msg || e.message || r.body?.raw || `HTTP ${r.status}`;
+  // rupload.facebook.com отвечает {debug_info: {message}} вместо {error}.
+  const msg = e.error_user_msg || e.message || r.body?.debug_info?.message || r.body?.raw || `HTTP ${r.status}`;
   return new PlatformError(`${what}: ${String(msg).slice(0, 240)}`, expired);
 }
 
