@@ -10,6 +10,7 @@ import {
   METHODS,
   METHOD_LABEL,
   MODEL_CHOICES,
+  MODEL_NOTE,
   MODEL_TASKS,
   PLATFORM_ABBR,
   PLATFORM_NAMES,
@@ -450,10 +451,14 @@ function Models({ value, set }: { value: ModelSettings; set: (fn: (v: ModelSetti
         {(Object.keys(MODEL_TASKS) as (keyof ModelSettings)[]).map((k) => (
           <Row key={k} title={MODEL_TASKS[k][0]} hint={MODEL_TASKS[k][1]}>
             <select aria-label={MODEL_TASKS[k][0]} value={value[k]} onChange={(e) => set((v) => ({ ...v, [k]: e.target.value }))}>
-              {MODEL_CHOICES[k].map((m, i) => <option key={m} value={m}>{m}{i === 0 ? " ★" : ""}</option>)}
+              {MODEL_CHOICES[k].map((m, i) => <option key={m} value={m}>{m}{i === 0 ? " ★" : ""}{MODEL_NOTE[m] ? ` — ${MODEL_NOTE[m]}` : ""}</option>)}
             </select>
           </Row>
         ))}
+      </div>
+      <div className="desc" style={{ marginTop: 12 }}>
+        Цены — за 1M токенов (вход / выход). Модели Claude работают с ключом «ИИ · Claude (Anthropic)» на экране «Ключи»;
+        расшифровка звука — всегда OpenAI, поэтому ключ OpenAI нужен в любом случае.
       </div>
     </section>
   );

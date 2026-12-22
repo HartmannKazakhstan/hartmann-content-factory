@@ -103,12 +103,24 @@ export const DELETE_AFTER = [14, 30, 90];
 /** Модели по задачам (тикет 06). */
 export const MODEL_CHOICES: Record<keyof ModelSettings, string[]> = {
   transcribe: ["gpt-transcribe", "gpt-4o-transcribe"],
-  texts: ["gpt-6-luna", "gpt-6.2-sol"],
+  // Claude — по решению пользователя 22.12.2026 (тикет 28); модели и цены сверены с platform.claude.com 22.12.2026.
+  texts: ["gpt-6-luna", "gpt-6.2-sol", "claude-haiku-5-5", "claude-sonnet-5-6", "claude-opus-5-6"],
   report: ["gpt-6-luna", "gpt-6.2-sol"],
   ideas: ["gpt-6.2-sol", "gpt-6-luna"],
 };
+/** Подпись модели в списке: кто и сколько стоит (вход / выход за 1M токенов, расшифровка — за минуту). */
+export const MODEL_NOTE: Record<string, string> = {
+  "gpt-transcribe": "OpenAI · $0.0045/мин",
+  "gpt-4o-transcribe": "OpenAI · устаревшая, до 26.02.2027",
+  "gpt-6-luna": "OpenAI · $0.10 / $0.50",
+  "gpt-6.2-sol": "OpenAI · $2 / $10",
+  "claude-haiku-5-5": "Claude · $0.10 / $0.50",
+  "claude-sonnet-5-6": "Claude · $2 / $10",
+  "claude-opus-5-6": "Claude · $4 / $20",
+};
+
 export const MODEL_TASKS: Record<keyof ModelSettings, [string, string]> = {
-  transcribe: ["Расшифровка Видео", "речь → текст"],
+  transcribe: ["Расшифровка Видео", "речь → текст, всегда OpenAI"],
   texts: ["Тексты публикации", "заголовки, описания, хештеги"],
   report: ["Отчёт аналитики", "разбор «почему залетело»"],
   ideas: ["Подборка идей", "разбор роликов и сценарии"],

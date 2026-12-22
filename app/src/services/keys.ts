@@ -1,5 +1,6 @@
 // Экран «Ключи»: сохранить/заменить (с копией .env), «Проверить» пробным запросом, запись в Журнал.
 import { KEY_GROUPS, groupOfKey, keyValueProblem, type KeyGroup } from "../domain/keys.ts";
+import { probeAnthropic } from "./ai.ts";
 import { audit } from "./audit.ts";
 import { iso, type Ctx } from "./context.ts";
 import { UserError, actorOf, type PersonRow } from "./people.ts";
@@ -120,6 +121,8 @@ async function probe(ctx: Ctx, group: KeyGroup): Promise<{ ok: boolean; message:
       const r = await http("https://api.openai.com/v1/models", { headers: { authorization: `Bearer ${s("OPENAI_API_KEY")}` } });
       return r.status === 200 ? { ok: true, message: "работает" } : { ok: false, message: `ошибка: ${errText(r.body, r.status)}` };
     }
+    case "anthropic":
+      return probeAnthropic(ctx);
     case "meta": {
       if (missing.length) return { ok: false, message: `не задан: ${missing.join(", ")}` };
       const q = new URLSearchParams({ client_id: s("META_APP_ID"), client_secret: s("META_APP_SECRET"), grant_type: "client_credentials" });

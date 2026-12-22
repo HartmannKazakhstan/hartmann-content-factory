@@ -22,6 +22,7 @@ import {
   videoView,
   visibleVideo,
 } from "../services/videos.ts";
+import { changeLanguage, editText, retryTexts, rewritePlatform } from "../services/texts.ts";
 import { requireAuth, str } from "./http.ts";
 
 const choiceOf = (ctx: Ctx, body: any, size: number) => {
@@ -100,6 +101,32 @@ export async function videoRoutes(app: FastifyInstance, ctx: Ctx) {
     if (typeof body.comment === "string") setComment(ctx, id, body.comment);
     const size = currentFile(ctx, id)?.size ?? 0;
     finishChoice(ctx, req.person!, id, choiceOf(ctx, body, size), req.ip);
+    return videoView(ctx, req.person!, id);
+  });
+
+  // ---------- тексты публикации (тикет 28)
+  const platformOf = (v: unknown) => {
+    if (!PLATFORMS.includes(v as any)) throw new UserError("Такой Площадки нет");
+    return v as (typeof PLATFORMS)[number];
+  };
+  app.post("/api/videos/:id/texts/retry", { preHandler: requireAuth }, async (req) => {
+    const id = Number((req.params as any).id);
+    retryTexts(ctx, req.person!, id, req.ip);
+    return videoView(ctx, req.person!, id);
+  });
+  app.post("/api/videos/:id/texts/language", { preHandler: requireAuth }, async (req) => {
+    const id = Number((req.params as any).id);
+    changeLanguage(ctx, req.person!, id, str((req.body as any)?.language), req.ip);
+    return videoView(ctx, req.person!, id);
+  });
+  app.post("/api/videos/:id/texts/:platform/rewrite", { preHandler: requireAuth }, async (req) => {
+    const id = Number((req.params as any).id);
+    rewritePlatform(ctx, req.person!, id, platformOf((req.params as any).platform), req.ip);
+    return videoView(ctx, req.person!, id);
+  });
+  app.post("/api/videos/:id/texts/:platform", { preHandler: requireAuth }, async (req) => {
+    const id = Number((req.params as any).id);
+    editText(ctx, req.person!, id, platformOf((req.params as any).platform), req.body ?? {}, req.ip);
     return videoView(ctx, req.person!, id);
   });
 

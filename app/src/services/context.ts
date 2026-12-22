@@ -18,11 +18,15 @@ export type Ctx = {
   log: (msg: string, extra?: unknown) => void;
   /** Проверить файл Видео (ffprobe, тикет 20). В тестах — заглушка. */
   probe: (file: string) => Promise<ProbeResult>;
+  /** Вытащить звук из Видео в mp3 (ffmpeg, тикет 28). В тестах — заглушка. */
+  extractAudio: (file: string, out: string, kbps: number) => Promise<AudioResult>;
   /** Свободно на диске с Видео, байт (null — не узнать). В тестах подменяется. */
   freeDisk: () => number | null;
   /** Бот подхватывает новый токен без перезапуска службы. */
   onBotTokenChanged?: () => void;
 };
+
+export type AudioResult = { ok: true } | { ok: false; noAudio: boolean; reason: string };
 
 export type Actor = { id: number | null; name: string; ip?: string };
 

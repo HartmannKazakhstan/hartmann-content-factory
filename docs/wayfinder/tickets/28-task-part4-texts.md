@@ -1,7 +1,7 @@
 ---
 type: task
 status: open
-assignee:
+assignee: claude-session-28
 blocked_by: [27]
 ---
 # Часть 4 «Тексты»: расшифровка и Тексты публикации

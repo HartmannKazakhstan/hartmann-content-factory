@@ -3,6 +3,7 @@ import { loadConfig } from "./config.ts";
 import { migrate, openDb } from "./db/index.ts";
 import { createCtx } from "./services/create-ctx.ts";
 import { cleanupOld } from "./services/audit.ts";
+import { resetStaleJobs, runNextTextJob } from "./services/texts.ts";
 import { recordChecks, runChecks, systemProbe, workerChecks } from "./services/monitor.ts";
 
 const config = loadConfig();
@@ -20,8 +21,26 @@ const hourly = () => {
   }
 };
 hourly();
-// Сюда придут задачи из очереди Redis (тикеты 27+).
 const timers = [setInterval(hourly, 3600_000)];
+
+// Тексты публикации (тикет 28): очередь text_jobs в базе, по одной задаче за раз.
+const stale = resetStaleJobs(ctx);
+if (stale) console.log(`тексты: возвращено в очередь задач после перезапуска — ${stale}`);
+let textsBusy = false;
+const texts = async () => {
+  if (textsBusy) return;
+  textsBusy = true;
+  try {
+    while (await runNextTextJob(ctx)) {
+      /* следующая задача */
+    }
+  } catch (e) {
+    console.error("тексты: сбой очереди", e);
+  } finally {
+    textsBusy = false;
+  }
+};
+timers.push(setInterval(texts, 3000));
 
 // Мониторинг (тикет 24): раз в 5 мин; сбой подтверждается повторной проверкой через 30 с.
 if (config.monitor) {

@@ -1,7 +1,8 @@
 // Видео (тикет 27): лента-доска по статусам, архив, карточка Видео — по образцам panel-dark, video-card-dark, mobile-dark.
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { fmtDuration, fmtSize, PLATFORM_MAX_MB } from "../../src/domain/intake.ts";
 import { LANG_LABEL, PLATFORM_ABBR, PLATFORM_NAMES } from "../../src/domain/settings.ts";
+import { LANG_CHOICES, LANG_SHORT, MAX_CHARS, composePost } from "../../src/domain/texts.ts";
 import { PLATFORMS, type Platform } from "../../src/domain/types.ts";
 import { icons } from "../icons.tsx";
 import { ApiError, ErrorMsg, Link, api, fmtTime, todayLine, useApi, useToast, type Person } from "../lib.tsx";
@@ -189,12 +190,40 @@ export type VideoFull = Card & {
   platformLanguages: Record<Platform, "ru" | "kz" | "both">;
   enabledPlatforms: Platform[];
   files: FileV[];
+  texts: Texts;
   can: { replace: boolean; finishChoice: boolean; deleteDraft: boolean };
+};
+
+type TextItem = {
+  platform: Platform;
+  language: "ru" | "kz" | "both";
+  languageLabel: string;
+  title: string;
+  body: string;
+  signature: string;
+  hashtags: string[];
+  full: string;
+  model: string;
+  editedBy: string | null;
+  updatedAt: string | null;
+  working: boolean;
+  error: string | null;
+};
+type Texts = {
+  transcript: string | null;
+  transcriptLangs: string[];
+  textsError: string | null;
+  working: boolean;
+  workingAll: boolean;
+  rewriteError: string | null;
+  items: TextItem[];
+  can: { edit: boolean; retry: boolean };
 };
 
 const modeLabel = (v: VideoFull) => (v.authorRole === "admin" ? "Админ — без Одобрения" : v.authorMode === "immediate" ? "Режим «сразу»" : "Режим «после Одобрения»");
 
 function langSummary(v: VideoFull): string {
+  if (v.language === "ru" || v.language === "kz" || v.language === "both") return LANG_SHORT[v.language];
   const langs = [...new Set(v.platforms.map((p) => v.platformLanguages[p]))];
   if (langs.length === 0) return "—";
   if (langs.length === 1) return LANG_LABEL[langs[0]!] === "Оба" ? "RU + KZ" : langs[0]!.toUpperCase();
@@ -205,11 +234,37 @@ export function VideoScreen({ id, go }: { id: number; go: (to: string) => void }
   const { data: v, error, reload } = useApi<VideoFull>(`/videos/${id}`);
   const [toast, show] = useToast();
   const [confirmDel, setConfirmDel] = useState(false);
+  const [langOpen, setLangOpen] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [actErr, setActErr] = useState<string | null>(null);
+  // Пока ИИ пишет тексты — обновляем карточку раз в 3 секунды.
+  const working = v?.texts.working ?? false;
+  useEffect(() => {
+    if (!working) return;
+    const timer = setInterval(reload, 3000);
+    return () => clearInterval(timer);
+  }, [working, reload]);
   if (!v) return <main><Link to="/" go={go} className="crumb">← Все Видео</Link><ErrorMsg error={error} /></main>;
   const file = v.files[0];
   const del = async () => {
     await api(`/videos/${v.id}/delete`, {});
     go("/");
+  };
+  /** Действие с текстами: запрос, затем свежая карточка. */
+  const act = async (key: string, path: string, body: unknown, done?: string) => {
+    setBusy(key);
+    setActErr(null);
+    try {
+      await api(`/videos/${v.id}/texts${path}`, body);
+      if (done) show(done);
+      reload();
+      return true;
+    } catch (e) {
+      setActErr((e as ApiError).message);
+      return false;
+    } finally {
+      setBusy(null);
+    }
   };
   return (
     <main>
@@ -239,10 +294,32 @@ export function VideoScreen({ id, go }: { id: number; go: (to: string) => void }
           <div className="facts">
             <div className="fact"><small>Автор</small><b>{v.author}</b></div>
             <div className="fact"><small>Выход</small><b className="num">{v.status === "draft" ? "не выбран" : v.time.label}</b></div>
-            <div className="fact"><small>Язык</small><b>{langSummary(v)}</b></div>
+            <div className="fact">
+              <small>Язык</small>
+              <div className="ln">
+                <b>{langSummary(v)}</b>
+                {v.texts.can.edit && !langOpen && <button type="button" className="link" onClick={() => setLangOpen(true)}>Сменить</button>}
+              </div>
+            </div>
             <div className="fact"><small>Файл</small><div className="ln"><b>версия {file?.version ?? "—"}</b><span className="num dim">{file ? fmtSize(file.size) : ""}</span></div></div>
           </div>
           <div className="note"><small>Комментарий {v.authorRole === "admin" ? "Админа" : "Оператора"}</small>{v.comment || <span className="dim">без комментария</span>}</div>
+          {langOpen && (
+            <div className="langpick">
+              <div className="sub">Язык текстов для этого Видео — все тексты перепишет ИИ:</div>
+              <div className="seg wrap">
+                {LANG_CHOICES.map((c) => (
+                  <button key={c.id} type="button" disabled={!!busy}
+                    className={(v.language ?? "auto") === c.id ? "on" : ""}
+                    onClick={async () => {
+                      if ((v.language ?? "auto") === c.id) return setLangOpen(false);
+                      if (await act("lang", "/language", { language: c.id }, "Язык сменён — ИИ переписывает тексты")) setLangOpen(false);
+                    }}>{c.label}</button>
+                ))}
+              </div>
+              <div><button type="button" className="btn sm" onClick={() => setLangOpen(false)}>Отмена</button></div>
+            </div>
+          )}
           {file && (
             <div className="sub" style={{ marginTop: 12 }}>
               {[file.container, file.codec, file.width && file.height ? `${file.width}×${file.height}` : "", fmtDuration(file.durationSec)].filter(Boolean).join(" · ")}
@@ -263,9 +340,12 @@ export function VideoScreen({ id, go }: { id: number; go: (to: string) => void }
           </div>
           <div className="sub" style={{ marginTop: 12 }}>
             Выход: <b style={{ color: "var(--txt)" }}>{v.time.label}</b>.
-            {v.status === "texts_pending" && " Тексты для каждой Площадки напишет ИИ — это следующая Часть (4 «Тексты»); тогда здесь появятся Публикации."}
           </div>
         </section>
+      )}
+
+      {v.status !== "draft" && (
+        <TextsBlock v={v} busy={busy} error={actErr} act={act} />
       )}
 
       <section className="card">
@@ -291,6 +371,115 @@ export function VideoScreen({ id, go }: { id: number; go: (to: string) => void }
       </section>
       {toast}
     </main>
+  );
+}
+
+// ---------- Тексты публикации (тикет 28): по образцу блока «Публикации» в video-card-dark
+
+const icon = {
+  edit: <svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z" /></svg>,
+  redo: <svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 10-2.3 5.7M20 5v6h-6" /></svg>,
+  warn: <svg viewBox="0 0 24 24"><path d="M12 9v4M12 17h.01M10.3 3.9L2 18a2 2 0 001.7 3h16.6a2 2 0 001.7-3L13.7 3.9a2 2 0 00-3.4 0z" /></svg>,
+};
+
+type Act = (key: string, path: string, body: unknown, done?: string) => Promise<boolean>;
+
+const LANG_NAME: Record<string, string> = { ru: "русский", kk: "казахский", kz: "казахский", en: "английский" };
+
+function TextsBlock({ v, busy, error, act }: { v: VideoFull; busy: string | null; error: string | null; act: Act }) {
+  const t = v.texts;
+  const heard = t.transcriptLangs.map((l) => LANG_NAME[l] ?? l).join(", ");
+  return (
+    <>
+      <div className="lbl"><i />Тексты публикации · {t.items.length} {t.items.length === 1 ? "Площадка" : "Площадки"}</div>
+      {v.status === "texts_pending" && (
+        <section className="card working">
+          <span className="spin" aria-hidden />
+          <div>
+            <b>ИИ пишет тексты</b>
+            <div className="sub">Расшифровка звука, затем короткие тексты для каждой Площадки. Обычно меньше минуты — карточка обновится сама.</div>
+          </div>
+        </section>
+      )}
+      {v.status === "texts_error" && (
+        <section className="card stack">
+          <div className="errbox"><small>Ошибка текстов · что случилось</small>{t.textsError ?? "неизвестная ошибка"}</div>
+          {t.can.retry
+            ? <div><button className="btn p" disabled={!!busy} onClick={() => act("retry", "/retry", {}, "Повторяем — ИИ снова пишет тексты")}>{icon.redo}Повторить</button></div>
+            : <div className="sub">Повторить может автор Видео или Админ.</div>}
+        </section>
+      )}
+      <ErrorMsg error={error} />
+      {t.rewriteError && <div className="msg err">Не удалось переписать тексты: {t.rewriteError}</div>}
+      {t.items.some((i) => i.body) && (
+        <section className="pubs">
+          {t.items.map((i) => <TextCard key={i.platform} v={v} item={i} busy={busy} act={act} />)}
+        </section>
+      )}
+      {t.transcript !== null && (
+        <details className="card transcript">
+          <summary><span className="lbl" style={{ margin: 0 }}><i />Расшифровка звука{heard ? ` · речь: ${heard}` : ""}</span></summary>
+          <div className="txt" style={{ marginTop: 12, whiteSpace: "pre-wrap" }}>{t.transcript || <span className="dim">Речи в Видео нет — тексты написаны по комментарию.</span>}</div>
+        </details>
+      )}
+    </>
+  );
+}
+
+function TextCard({ v, item: i, busy, act }: { v: VideoFull; item: TextItem; busy: string | null; act: Act }) {
+  const [edit, setEdit] = useState<{ title: string; body: string; signature: string; hashtags: string } | null>(null);
+  const can = v.texts.can.edit;
+  const max = MAX_CHARS[i.platform];
+  const draftTags = edit ? edit.hashtags.split(/[\s,;]+/).filter(Boolean).map((w) => (w.startsWith("#") ? w : `#${w}`)) : [];
+  const len = edit ? composePost({ body: edit.body.trim(), signature: edit.signature.trim(), hashtags: draftTags }).length : i.full.length;
+  const who = i.editedBy ? `поправил(а) ${i.editedBy}` : i.model ? `ИИ · ${i.model}` : "";
+  const save = async () => {
+    if (!edit) return;
+    if (await act(`save-${i.platform}`, `/${i.platform}`, edit, `${PLATFORM_NAMES[i.platform]}: текст сохранён`)) setEdit(null);
+  };
+  return (
+    <div className="pub">
+      <div className="ph">
+        <span className="ico">{PLATFORM_ABBR[i.platform]}</span>
+        <div style={{ minWidth: 0 }}>
+          <b>{PLATFORM_NAMES[i.platform]}</b>
+          <div className="when">{i.languageLabel}{who ? ` · ${who}` : ""}</div>
+        </div>
+        {i.working
+          ? <span className="pill go" style={{ marginLeft: "auto" }}>ИИ пишет…</span>
+          : <span className={`pill num ${len > max ? "er" : ""}`} style={{ marginLeft: "auto" }} title="Символов в посте / лимит Площадки">{len} / {max}</span>}
+      </div>
+      {i.error && <div className="errbox"><small>Не удалось переписать</small>{i.error}</div>}
+      {edit ? (
+        <div className="stack" style={{ gap: 10 }}>
+          {i.platform === "youtube" && (
+            <label className="fld"><span>Заголовок</span><input type="text" value={edit.title} maxLength={100} onChange={(e) => setEdit({ ...edit, title: e.target.value })} /></label>
+          )}
+          <label className="fld"><span>{i.platform === "youtube" ? "Описание" : "Текст"}</span><textarea rows={5} value={edit.body} onChange={(e) => setEdit({ ...edit, body: e.target.value })} /></label>
+          <label className="fld"><span>Подпись</span><input type="text" value={edit.signature} onChange={(e) => setEdit({ ...edit, signature: e.target.value })} /></label>
+          <label className="fld"><span>Хештеги</span><input type="text" value={edit.hashtags} placeholder="#диагностика #автосервис" onChange={(e) => setEdit({ ...edit, hashtags: e.target.value })} /></label>
+          <div className="acts">
+            <button className="btn sm p" disabled={!!busy} onClick={save}>Сохранить</button>
+            <button className="btn sm" onClick={() => setEdit(null)}>Отмена</button>
+          </div>
+        </div>
+      ) : i.body ? (
+        <div className="txt">
+          {i.title && <div className="t">{i.title}</div>}
+          <div style={{ whiteSpace: "pre-wrap" }}>{i.body}</div>
+          {i.signature && <div className="sig">{i.signature}</div>}
+          {i.hashtags.length > 0 && <div className="h">{i.hashtags.join(" ")}</div>}
+        </div>
+      ) : (
+        <div className="sub">Текст появится, когда ИИ закончит.</div>
+      )}
+      {can && !edit && i.body && (
+        <div className="acts">
+          <button className="btn sm" disabled={i.working} onClick={() => setEdit({ title: i.title, body: i.body, signature: i.signature, hashtags: i.hashtags.join(" ") })}>{icon.edit}Править тексты</button>
+          <button className="btn sm ai" disabled={i.working || !!busy} onClick={() => act(`rw-${i.platform}`, `/${i.platform}/rewrite`, {}, `${PLATFORM_NAMES[i.platform]}: ИИ пишет другой вариант`)}>{icon.redo}Переписать ИИ</button>
+        </div>
+      )}
+    </div>
   );
 }
 

@@ -28,6 +28,7 @@ import { audit } from "./audit.ts";
 import { iso, type Ctx } from "./context.ts";
 import { UserError, activePeople, actorOf, getPerson, type PersonRow } from "./people.ts";
 import { getSection } from "./settings.ts";
+import { enqueueTexts, textsView } from "./texts.ts";
 
 export type VideoRow = {
   id: number;
@@ -131,7 +132,7 @@ function insertFile(ctx: Ctx, videoId: number, version: number, f: NewFile, sour
 }
 
 /**
- * Новое Видео. С выбором (панель или бот после «Готово») — сразу «Готовятся тексты» (тексты — Часть 4);
+ * Новое Видео. С выбором (панель или бот после «Готово») — сразу «Готовятся тексты» и задача работнику (Часть 4);
  * без выбора (бот, пока Оператор отмечает Площадки) — Черновик.
  */
 export function createVideo(
@@ -156,6 +157,7 @@ export function createVideo(
         o.choice ? now : null, now, now);
     id = Number(r.lastInsertRowid);
     insertFile(ctx, id, 1, o.file, o.source, author.id, now);
+    if (o.choice) enqueueTexts(ctx, id, { by: author.id });
     ctx.db.exec("COMMIT");
   } catch (e) {
     ctx.db.exec("ROLLBACK");
@@ -195,10 +197,18 @@ export function finishChoice(ctx: Ctx, actor: PersonRow, videoId: number, choice
   if (!canFinishChoice(personOf(actor), { authorId: v.author_id, status: v.status })) throw new UserError("Выбор для этого Видео уже сделан");
   const now = iso(ctx.now());
   const status = moveVideo(v.status, "texts_pending");
-  ctx.db
-    .prepare(`UPDATE videos SET platforms = ?, time_kind = ?, time_at = ?, choice_step = NULL, choice_done_at = ?, status = ?,
-      status_at = ?, updated_at = ? WHERE id = ?`)
-    .run(JSON.stringify(choice.platforms), choice.time.kind, choice.time.at ?? null, now, status, now, now, v.id);
+  ctx.db.exec("BEGIN");
+  try {
+    ctx.db
+      .prepare(`UPDATE videos SET platforms = ?, time_kind = ?, time_at = ?, choice_step = NULL, choice_done_at = ?, status = ?,
+        status_at = ?, updated_at = ? WHERE id = ?`)
+      .run(JSON.stringify(choice.platforms), choice.time.kind, choice.time.at ?? null, now, status, now, now, v.id);
+    enqueueTexts(ctx, v.id, { by: actor.id });
+    ctx.db.exec("COMMIT");
+  } catch (e) {
+    ctx.db.exec("ROLLBACK");
+    throw e;
+  }
   audit(ctx, actorOf(actor, ip), "video_choice",
     `Видео №${v.id} «${v.title}»: ${choice.platforms.map((p) => PLATFORM_NAMES[p]).join(", ")} · выход ${timeLabel(choice.time.kind, choice.time.at ?? null)}`);
   return getVideo(ctx, v.id)!;
@@ -357,6 +367,7 @@ export function videoView(ctx: Ctx, viewer: PersonRow, id: number) {
       addedBy: f.added_by ? who.get(f.added_by) ?? "—" : "—",
       createdAt: f.created_at,
     })),
+    texts: textsView(ctx, viewer, v),
     can: {
       replace: canReplaceFile(me, ref),
       finishChoice: canFinishChoice(me, ref),

@@ -4,7 +4,18 @@ export type KeyDef = { name: string; label: string; hint?: string };
 export type KeyGroup = { id: string; title: string; note?: string; keys: KeyDef[] };
 
 export const KEY_GROUPS: KeyGroup[] = [
-  { id: "ai", title: "ИИ · OpenAI", keys: [{ name: "OPENAI_API_KEY", label: "API-ключ", hint: "sk-…" }] },
+  {
+    id: "ai",
+    title: "ИИ · OpenAI",
+    note: "Нужен всегда: расшифровка звука Видео идёт только через OpenAI.",
+    keys: [{ name: "OPENAI_API_KEY", label: "API-ключ", hint: "sk-…" }],
+  },
+  {
+    id: "anthropic",
+    title: "ИИ · Claude (Anthropic)",
+    note: "Нужен, если в «Модели ИИ» для текстов выбрана модель Claude.",
+    keys: [{ name: "ANTHROPIC_API_KEY", label: "API-ключ", hint: "sk-ant-…" }],
+  },
   {
     id: "meta",
     title: "Meta · Instagram, Facebook, Threads",

@@ -207,4 +207,45 @@ export const migrations: Migration[] = [
       );
     `,
   },
+  {
+    id: 6,
+    name: "тексты публикации (тикет 28)",
+    sql: `
+      -- Расшифровка звука: для какой версии файла, какой язык услышан (коды ISO через запятую).
+      ALTER TABLE videos ADD COLUMN transcript TEXT;
+      ALTER TABLE videos ADD COLUMN transcript_version INTEGER;
+      ALTER TABLE videos ADD COLUMN transcript_langs TEXT NOT NULL DEFAULT '';
+      -- «Ошибка текстов»: что случилось (для карточки и Уведомления).
+      ALTER TABLE videos ADD COLUMN texts_error TEXT;
+
+      -- Тексты публикации: по одному на Видео и Площадку. Пост = body + signature + hashtags.
+      CREATE TABLE video_texts (
+        video_id    INTEGER NOT NULL REFERENCES videos (id) ON DELETE CASCADE,
+        platform    TEXT NOT NULL,
+        language    TEXT NOT NULL,                   -- ru / kz / both
+        title       TEXT NOT NULL DEFAULT '',        -- заголовок (YouTube)
+        body        TEXT NOT NULL,
+        signature   TEXT NOT NULL DEFAULT '',
+        hashtags    TEXT NOT NULL DEFAULT '[]',      -- JSON: постоянные + от ИИ
+        model       TEXT NOT NULL DEFAULT '',        -- кем написан; '' — поправлен вручную
+        edited_by   TEXT,                            -- имя, если правили руками
+        updated_at  TEXT NOT NULL,
+        PRIMARY KEY (video_id, platform)
+      );
+
+      -- Очередь работника: написать тексты (platform NULL — для всех выбранных Площадок) или одну Площадку.
+      CREATE TABLE text_jobs (
+        id            INTEGER PRIMARY KEY,
+        video_id      INTEGER NOT NULL REFERENCES videos (id) ON DELETE CASCADE,
+        platform      TEXT,
+        rewrite       INTEGER NOT NULL DEFAULT 0,     -- «Переписать ИИ»: другой вариант
+        requested_by  INTEGER REFERENCES people (id),
+        created_at    TEXT NOT NULL,
+        started_at    TEXT,
+        done_at       TEXT,
+        error         TEXT
+      );
+      CREATE INDEX text_jobs_open ON text_jobs (done_at, id);
+    `,
+  },
 ];

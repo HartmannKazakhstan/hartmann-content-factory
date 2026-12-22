@@ -36,6 +36,10 @@ export type Config = {
   videosDir: string;
   /** Программа проверки файлов (тикет 20); на сервере ffprobe из пакета ffmpeg. */
   ffprobe: string;
+  /** Звук из Видео для расшифровки (тикет 28); на сервере ffmpeg из того же пакета. */
+  ffmpeg: string;
+  /** Заглушка ИИ для проверки на ПК: тексты пишутся без запросов к OpenAI и Claude (AI_FAKE=1). */
+  aiFake: boolean;
 };
 
 declare const __BUILD_ID__: string | undefined;
@@ -68,5 +72,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     uploadsDir: env.UPLOADS_DIR ?? path.join(dataDir, "uploads"),
     videosDir: env.VIDEOS_DIR ?? path.join(dataDir, "videos"),
     ffprobe: env.FFPROBE ?? "ffprobe",
+    ffmpeg: env.FFMPEG ?? "ffmpeg",
+    aiFake: env.AI_FAKE === "1",
   };
 }
