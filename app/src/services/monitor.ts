@@ -124,10 +124,10 @@ export async function recordChecks(ctx: Ctx, results: CheckResult[]): Promise<{ 
     if (!changed) continue;
     if (r.ok) {
       alerts.push(`ok:${r.id}`);
-      await notifyAdmins(ctx, "monitor_ok", `Восстановлено: ${r.label}`, r.detail, "✅");
+      await notifyAdmins(ctx, "monitor_ok", `Восстановлено: ${r.label}`, r.detail, "✅", { ref: r.id });
     } else {
       alerts.push(`fail:${r.id}`);
-      await notifyAdmins(ctx, "monitor_fail", `Сбой на сервере: ${r.label}`, `${r.detail}\nПодробности — в панели, блок «Сервер».`);
+      await notifyAdmins(ctx, "monitor_fail", `Сбой на сервере: ${r.label}`, `${r.detail}\nПодробности — в панели, блок «Сервер».`, "⚠️", { ref: r.id });
     }
   }
   return { alerts };

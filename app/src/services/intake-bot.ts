@@ -24,6 +24,7 @@ import { PLATFORM_NAMES } from "../domain/settings.ts";
 import { PLATFORMS, type Platform } from "../domain/types.ts";
 import { audit } from "./audit.ts";
 import { iso, type Ctx } from "./context.ts";
+import { deliver } from "./notifications.ts";
 import { UserError, byTelegram, getPerson, type PersonRow } from "./people.ts";
 import { getSection } from "./settings.ts";
 import type { Keyboard, TgCallback, TgFile, TgMessage } from "./telegram.ts";
@@ -308,13 +309,14 @@ export async function sendDraftReminders(ctx: Ctx): Promise<number> {
     const author = getPerson(ctx, v.author_id);
     if (!author) continue;
     const created = fmtLocal(v.created_at);
-    ctx.db.prepare("INSERT INTO notifications (person_id, kind, title, body, created_at) VALUES (?, ?, ?, ?, ?)")
-      .run(author.id, "draft_reminder", "Выбор для Видео не закончен", `«${v.title}» (получено ${created}) ждёт в Черновиках и само не уйдёт.`, iso(ctx.now()));
-    if (author.telegram_id) {
+    await deliver(ctx, [author], {
+      kind: "draft_reminder", title: "Выбор для Видео не закончен", body: `«${v.title}» (получено ${created}) ждёт в Черновиках и само не уйдёт.`, videoId: v.id,
+    }, async (who) => {
       const cm = choiceMessage(ctx, v);
-      const id = await ctx.telegram.send(author.telegram_id, `⏰ Вы не закончили выбор — Видео ждёт в Черновиках и само не уйдёт.\n\n${cm.text}`, { keyboard: cm.keyboard });
-      remember(ctx, author.telegram_id, id, v.id);
-    }
+      const id = await ctx.telegram.send(who.telegram_id!, `⏰ Вы не закончили выбор — Видео ждёт в Черновиках и само не уйдёт.\n\n${cm.text}`, { keyboard: cm.keyboard });
+      remember(ctx, who.telegram_id!, id, v.id);
+      return id !== null;
+    });
     audit(ctx, { id: null, name: "Сервис" }, "video_reminder", `Напоминание о Черновике №${v.id} «${v.title}» — ${author.display_name}`);
   }
   return rows.length;

@@ -23,10 +23,11 @@ import { canSeeVideo } from "../domain/permissions.ts";
 import { PLATFORM_NAMES } from "../domain/settings.ts";
 import { PLATFORMS, type Person, type Platform } from "../domain/types.ts";
 import { moveVideo, type VideoStatus } from "../domain/video.ts";
-import { parsePrefs, wantsTelegram } from "../domain/notify.ts";
+import type { NoteRef } from "../domain/notify.ts";
 import { audit } from "./audit.ts";
 import { iso, type Ctx } from "./context.ts";
 import { UserError, activePeople, actorOf, getPerson, type PersonRow } from "./people.ts";
+import { deliver } from "./notifications.ts";
 import { getSection } from "./settings.ts";
 import { enqueueTexts, textsView } from "./texts.ts";
 import { approvalView, resubmittedWithFile } from "./approval.ts";
@@ -237,10 +238,8 @@ export function deleteDraft(ctx: Ctx, admin: PersonRow, videoId: number, ip?: st
 }
 
 /** Уведомление одному человеку: в панели всегда, в Telegram — по его галочкам. */
-export async function notifyPerson(ctx: Ctx, p: PersonRow, kind: string, title: string, body: string, icon = "🔔"): Promise<void> {
-  ctx.db.prepare("INSERT INTO notifications (person_id, kind, title, body, created_at) VALUES (?, ?, ?, ?, ?)")
-    .run(p.id, kind, title, body, iso(ctx.now()));
-  if (p.telegram_id && wantsTelegram(p.role, parsePrefs(p.notify_telegram), kind)) await ctx.telegram.sendMessage(p.telegram_id, `${icon} ${title}\n${body}`);
+export async function notifyPerson(ctx: Ctx, p: PersonRow, kind: string, title: string, body: string, icon = "🔔", ref: NoteRef = {}): Promise<void> {
+  await deliver(ctx, [p], { kind, title, body, icon, ...ref });
 }
 
 // ---------- лента-доска и архив

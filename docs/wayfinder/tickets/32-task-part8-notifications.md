@@ -1,7 +1,7 @@
 ---
 type: task
 status: open
-assignee:
+assignee: claude-session-32
 blocked_by: [31]
 ---
 # Часть 8 «Уведомления»

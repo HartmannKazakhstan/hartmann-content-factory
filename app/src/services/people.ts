@@ -3,6 +3,7 @@ import {
   AUTH,
   LINK_TTL,
   afterFailure,
+  describeDevice,
   attemptsLeft,
   hashCode,
   hashPassword,
@@ -19,10 +20,11 @@ import {
   type FailureState,
   type LinkKind,
 } from "../domain/auth.ts";
-import { parsePrefs, wantsTelegram } from "../domain/notify.ts";
+import type { NoteRef } from "../domain/notify.ts";
 import type { PublishMode, Role } from "../domain/types.ts";
 import { audit } from "./audit.ts";
 import { iso, type Actor, type Ctx } from "./context.ts";
+import { deliver } from "./notifications.ts";
 
 export type PersonRow = {
   id: number;
@@ -87,13 +89,8 @@ export function setupDone(ctx: Ctx): boolean {
 }
 
 /** Уведомление Админам: в панели всегда, в Telegram — если Админ отметил это событие в «Моих уведомлениях». */
-export async function notifyAdmins(ctx: Ctx, kind: string, title: string, body: string, icon = "⚠️"): Promise<void> {
-  for (const a of admins(ctx)) {
-    ctx.db
-      .prepare("INSERT INTO notifications (person_id, kind, title, body, created_at) VALUES (?, ?, ?, ?, ?)")
-      .run(a.id, kind, title, body, iso(ctx.now()));
-    if (a.telegram_id && wantsTelegram(a.role, parsePrefs(a.notify_telegram), kind)) await ctx.telegram.sendMessage(a.telegram_id, `${icon} ${title}\n${body}`);
-  }
+export async function notifyAdmins(ctx: Ctx, kind: string, title: string, body: string, icon = "⚠️", ref: NoteRef = {}): Promise<void> {
+  await deliver(ctx, admins(ctx), { kind, title, body, icon, ...ref });
 }
 
 // ---------- одноразовые ссылки
@@ -301,6 +298,14 @@ export type SessionRow = {
 export function createSession(ctx: Ctx, person: PersonRow, meta: Meta): string {
   const token = newToken();
   const now = ctx.now();
+  // Вход с нового устройства (тикет 32): браузер и система, которых у человека ещё не было. Первый вход — не новость.
+  const seen = (ctx.db.prepare("SELECT DISTINCT user_agent FROM sessions WHERE person_id = ?").all(person.id) as { user_agent: string }[])
+    .map((r) => describeDevice(r.user_agent));
+  const device = describeDevice(meta.userAgent);
+  if (seen.length > 0 && !seen.includes(device)) {
+    void notifyAdmins(ctx, "login_new_device", "Вход с нового устройства", `${person.display_name} · ${device} · IP ${meta.ip}`, "🔐")
+      .catch((e) => console.error("Уведомление о новом устройстве:", (e as Error).message));
+  }
   ctx.db
     .prepare(
       `INSERT INTO sessions (person_id, token_hash, created_at, last_seen_at, expires_at, user_agent, ip)

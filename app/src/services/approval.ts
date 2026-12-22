@@ -7,9 +7,9 @@ import { pickPublishTime, type TimeChoice } from "../domain/slots.ts";
 import { canEditTexts } from "../domain/texts.ts";
 import type { Platform } from "../domain/types.ts";
 import { moveVideo } from "../domain/video.ts";
-import { parsePrefs, wantsTelegram } from "../domain/notify.ts";
 import { audit } from "./audit.ts";
 import { iso, type Ctx } from "./context.ts";
+import { deliver } from "./notifications.ts";
 import { UserError, actorOf, getPerson, notifyAdmins, type PersonRow } from "./people.ts";
 import { getSection } from "./settings.ts";
 import { enqueueTexts, platformsOf } from "./texts.ts";
@@ -42,18 +42,18 @@ const asUser = <T>(fn: () => T): T => {
 async function tellAuthor(ctx: Ctx, v: VideoRow, kind: string, title: string, body: string, icon: string): Promise<void> {
   const author = getPerson(ctx, v.author_id);
   if (!author || author.role === "admin") return; // Видео Админа Одобрения не ждут
-  ctx.db.prepare("INSERT INTO notifications (person_id, kind, title, body, created_at) VALUES (?, ?, ?, ?, ?)")
-    .run(author.id, kind, title, body, iso(ctx.now()));
-  if (!author.telegram_id || !wantsTelegram(author.role, parsePrefs(author.notify_telegram), kind)) return;
-  const id = await ctx.telegram.send(author.telegram_id, `${icon} ${title}\n${body}`, { keyboard: [[{ text: "Открыть в панели", url: panelUrl(ctx, v.id) }]] });
-  if (id) ctx.db.prepare("INSERT OR REPLACE INTO bot_messages (chat_id, message_id, video_id) VALUES (?, ?, ?)").run(author.telegram_id, id, v.id);
+  await deliver(ctx, [author], { kind, title, body, icon, videoId: v.id }, async (who) => {
+    const id = await ctx.telegram.send(who.telegram_id!, `${icon} ${title}\n${body}`, { keyboard: [[{ text: "Открыть в панели", url: panelUrl(ctx, v.id) }]] });
+    if (id) ctx.db.prepare("INSERT OR REPLACE INTO bot_messages (chat_id, message_id, video_id) VALUES (?, ?, ?)").run(who.telegram_id, id, v.id);
+    return id !== null;
+  });
 }
 
 /** Админам: Видео встало в очередь Одобрения (после текстов или снова с Доработки). */
 export async function announceWaiting(ctx: Ctx, v: VideoRow, again = false): Promise<void> {
   const author = getPerson(ctx, v.author_id);
   await notifyAdmins(ctx, "approval_waiting", again ? "Снова ждёт Одобрения" : "Видео ждёт Одобрения",
-    `№${v.id} «${v.title}» от ${author?.display_name ?? "—"}. Решить: ${ctx.config.publicUrl}/approval/${v.id}`, "🕓");
+    `№${v.id} «${v.title}» от ${author?.display_name ?? "—"}.`, "🕓", { videoId: v.id });
 }
 
 // ---------- очередь

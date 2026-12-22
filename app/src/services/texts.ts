@@ -211,10 +211,10 @@ async function jobFailed(ctx: Ctx, job: JobRow, error: string): Promise<void> {
     .run(moveVideo(v.status, "texts_error"), now, error, now, v.id);
   audit(ctx, SERVICE, "texts_error", `Видео №${v.id} «${v.title}»: Ошибка текстов — ${error}`);
   const title = "Ошибка текстов";
-  const body = `Видео №${v.id} «${v.title}»: ${error}\nНажмите «Повторить» в карточке Видео: ${ctx.config.publicUrl}/videos/${v.id}`;
+  const body = `Видео №${v.id} «${v.title}»: ${error}`;
   const author = getPerson(ctx, v.author_id);
-  if (author && author.role !== "admin") await notifyPerson(ctx, author, "texts_error", title, body, "⚠️");
-  await notifyAdmins(ctx, "texts_error", title, body);
+  if (author && author.role !== "admin") await notifyPerson(ctx, author, "texts_error", title, body, "⚠️", { videoId: v.id });
+  await notifyAdmins(ctx, "texts_error", title, body, "⚠️", { videoId: v.id });
 }
 
 async function textsReady(ctx: Ctx, v: VideoRow): Promise<void> {
@@ -223,7 +223,7 @@ async function textsReady(ctx: Ctx, v: VideoRow): Promise<void> {
   if (!author || author.role === "admin") return; // Админ видит свои тексты в панели
   const next = v.status === "approved" ? `выход ${timeLabel(v.time_kind, v.time_at)}` : "ждёт Одобрения Админа";
   await notifyPerson(ctx, author, "texts_ready", "Тексты готовы",
-    `Видео №${v.id} «${v.title}»: ${next}. Посмотреть и поправить: ${ctx.config.publicUrl}/videos/${v.id}`, "✅");
+    `Видео №${v.id} «${v.title}»: ${next}. Посмотреть и поправить — в карточке Видео.`, "✅", { videoId: v.id });
 }
 
 // ---------- карточка Видео

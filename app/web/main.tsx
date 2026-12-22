@@ -24,6 +24,11 @@ function App() {
     api("/me").then(setMe).catch(() => setMe("anon"));
   }, []);
   useEffect(loadMe, [loadMe]);
+  // Счётчик непрочитанных Уведомлений и очередь Одобрения — свежие раз в минуту.
+  useEffect(() => {
+    const t = setInterval(() => { if (!document.hidden) api("/me").then(setMe).catch(() => {}); }, 60_000);
+    return () => clearInterval(t);
+  }, []);
 
   // Пока нет первого Админа — ведём на установку.
   useEffect(() => {
@@ -62,7 +67,7 @@ function App() {
   else if (admin && path.startsWith("/keys")) screen = <Keys />;
   else if (admin && path.startsWith("/journal")) screen = <Journal />;
   else if (admin && path.startsWith("/settings")) screen = <Settings path={path} go={go} />;
-  else if (path.startsWith("/notifications")) screen = <Notifications />;
+  else if (path.startsWith("/notifications")) screen = <Notifications me={me.person} go={go} onChanged={loadMe} />;
   else screen = <Soon path={path} />;
 
   return (

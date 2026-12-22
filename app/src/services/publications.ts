@@ -212,7 +212,8 @@ async function applyResult(ctx: Ctx, pub: PublicationRow, v: VideoRow, r: Publis
     audit(ctx, SERVICE, "publication_published", `Видео №${v.id} «${v.title}»: вышла на ${name}${r.url ? ` — ${r.url}` : ""}`);
     const author = getPerson(ctx, v.author_id);
     if (author && author.role !== "admin") {
-      await notifyPerson(ctx, author, "published", `Вышла на ${name}`, `Видео №${v.id} «${v.title}»${r.url ? `: ${r.url}` : ""}`, "🚀");
+      await notifyPerson(ctx, author, "published", `Вышла на ${name}`, `Видео №${v.id} «${v.title}»${r.url ? `: ${r.url}` : ""}`, "🚀",
+        { videoId: v.id, publicationId: pub.id });
     }
     await maybeComplete(ctx, v.id);
     return;
@@ -235,10 +236,11 @@ async function applyResult(ctx: Ctx, pub: PublicationRow, v: VideoRow, r: Publis
     .run(movePublication("publishing", "error"), attempt, r.error, now, pub.id);
   audit(ctx, SERVICE, "publication_error", `Видео №${v.id} «${v.title}», ${name}: Ошибка после ${attempt} попыток — ${r.error}`);
   const title = `Ошибка Публикации · ${name}`;
-  const body = `«${v.title}» (№${v.id}): ${r.error}\nСервис повторил 3 раза за 30 минут. «Повторить» — в карточке Видео: ${panelUrl(ctx, v.id)}`;
+  const body = `«${v.title}» (№${v.id}): ${r.error}\nСервис повторил 3 раза за 30 минут — дальше только «Повторить».`;
+  const ref = { videoId: v.id, publicationId: pub.id };
   const author = getPerson(ctx, v.author_id);
-  if (author && author.role !== "admin") await notifyPerson(ctx, author, "publish_error", title, body, "⚠️");
-  await notifyAdmins(ctx, "publish_error", title, body);
+  if (author && author.role !== "admin") await notifyPerson(ctx, author, "publish_error", title, body, "⚠️", ref);
+  await notifyAdmins(ctx, "publish_error", title, body, "⚠️", ref);
 }
 
 /** «Ждёт подключения Площадки»: выйдет сама после переподключения (platforms.connected). */
@@ -261,7 +263,7 @@ async function maybeComplete(ctx: Ctx, videoId: number): Promise<void> {
   audit(ctx, SERVICE, "video_completed", `Видео №${v.id} «${v.title}» завершено: вышло на ${out.length} из ${pubs.length} Площадок`);
   if (!out.length) return;
   const lines = pubs.filter((p) => p.status === "published").map((p) => `${PLATFORM_NAMES[p.platform]}${p.url ? ` — ${p.url}` : ""}`).join("\n");
-  await notifyAdmins(ctx, "all_published", `Все Публикации вышли · «${v.title}»`, `${out.length} из ${pubs.length} Площадок:\n${lines}`, "✅");
+  await notifyAdmins(ctx, "all_published", `Все Публикации вышли · «${v.title}»`, `${out.length} из ${pubs.length} Площадок:\n${lines}`, "✅", { videoId: v.id });
 }
 
 // ---------- действия из карточки

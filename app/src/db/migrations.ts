@@ -324,4 +324,16 @@ export const migrations: Migration[] = [
       CREATE INDEX publications_due ON publications (status, next_attempt_at);
     `,
   },
+  {
+    id: 9,
+    name: "Уведомления (тикет 32)",
+    sql: `
+      -- О чём Уведомление (для кнопок действий и «Нужно действие») и ушло ли оно в Telegram.
+      ALTER TABLE notifications ADD COLUMN video_id INTEGER;
+      ALTER TABLE notifications ADD COLUMN publication_id INTEGER;
+      ALTER TABLE notifications ADD COLUMN ref TEXT;               -- Площадка или проверка мониторинга
+      ALTER TABLE notifications ADD COLUMN telegram_at TEXT;       -- когда отправлено в Telegram
+      CREATE INDEX notifications_person ON notifications (person_id, id);
+    `,
+  },
 ];

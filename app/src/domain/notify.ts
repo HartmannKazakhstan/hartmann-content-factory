@@ -1,6 +1,7 @@
 // «Мои уведомления» (тикеты 09, 26): какие события человек хочет получать ещё и в Telegram.
 // В панели Уведомления приходят всегда. Значения по умолчанию — таблица тикета 09.
-import type { Role } from "./types.ts";
+import { PLATFORM_NAMES } from "./settings.ts";
+import type { Platform, Role } from "./types.ts";
 
 export type NotifyEvent = {
   id: string;
@@ -23,6 +24,7 @@ export const NOTIFY_EVENTS: NotifyEvent[] = [
   { id: "ideas_ready", label: "Готова Подборка идей", roles: ["admin"], kinds: ["ideas_ready"] },
   { id: "server", label: "Сбой и восстановление сервера", hint: "мониторинг раз в 5 минут", roles: ["admin"], kinds: ["monitor_fail", "monitor_ok"] },
   { id: "security", label: "Вход закрыт после 5 неверных паролей", roles: ["admin"], kinds: ["login_locked"] },
+  { id: "new_device", label: "Вход с нового устройства", hint: "кто, браузер, IP", roles: ["admin"], kinds: ["login_new_device"] },
 ];
 
 export const eventsFor = (role: Role) => NOTIFY_EVENTS.filter((e) => e.roles.includes(role));
@@ -51,4 +53,73 @@ export function parsePrefs(json: string | null): NotifyPrefs | null {
   } catch {
     return null;
   }
+}
+
+// ---------- лента Уведомлений (тикет 32)
+
+/** О чём Уведомление: по этим полям — кнопки действий и «Нужно действие». */
+export type NoteRef = { videoId?: number | null; publicationId?: number | null; ref?: string | null };
+
+/** Кнопка под текстом: переход на экран (to) или действие на месте (call — POST в API). */
+export type NoteAction = { label: string; to?: string; call?: string; tone?: "p" | "w" };
+
+/** Виды, у которых бывает «Нужно действие» (пока дело не сделано). */
+export const NEED_KINDS = ["approval_waiting", "rework", "texts_error", "publish_error", "platform_expiring", "platform_expired", "monitor_fail", "draft_reminder"];
+
+/**
+ * Кнопки по виду Уведомления. need — дело ещё не сделано (кнопки «Повторить» и «Подключить» только тогда).
+ * Первая кнопка с переходом — она же ссылка в сообщении Telegram.
+ */
+export function noteActions(kind: string, r: NoteRef, need: boolean): NoteAction[] {
+  const card: NoteAction[] = r.videoId ? [{ label: "Карточка Видео", to: `/videos/${r.videoId}` }] : [];
+  const platform = r.ref && r.ref in PLATFORM_NAMES ? PLATFORM_NAMES[r.ref as Platform] : null;
+  switch (kind) {
+    case "approval_waiting":
+      return need && r.videoId ? [{ label: "Открыть Одобрение", to: `/approval/${r.videoId}`, tone: "p" }] : card;
+    case "rework":
+      return need && r.videoId ? [{ label: "Доработать", to: `/videos/${r.videoId}`, tone: "p" }] : card;
+    case "draft_reminder":
+      return need && r.videoId ? [{ label: "Закончить выбор", to: `/videos/${r.videoId}`, tone: "p" }] : card;
+    case "texts_error":
+      return need && r.videoId ? [{ label: "Повторить", call: `/videos/${r.videoId}/texts/retry` }, ...card] : card;
+    case "publish_error":
+      return need && r.publicationId ? [{ label: "Повторить", call: `/publications/${r.publicationId}/retry` }, ...card] : card;
+    case "platform_expiring":
+    case "platform_expired":
+      return need
+        ? [{ label: platform ? `Подключить ${platform}` : "Подключить", to: "/settings/platforms", tone: "w" }]
+        : [{ label: "Площадки", to: "/settings/platforms" }];
+    case "platform_connected":
+      return [{ label: "Площадки", to: "/settings/platforms" }];
+    case "monitor_fail":
+    case "monitor_ok":
+      return [{ label: "Блок «Сервер»", to: "/" }];
+    case "login_locked":
+    case "login_new_device":
+      return [{ label: "Журнал действий", to: "/journal" }];
+    case "report_ready":
+      return [{ label: "Открыть Отчёт", to: "/reports" }];
+    case "ideas_ready":
+      return [{ label: "Открыть", to: "/ideas" }];
+    default:
+      return card;
+  }
+}
+
+/** Ссылка для сообщения Telegram: первая кнопка с переходом (когда Уведомление только что создано — дело не сделано). */
+export function noteLink(kind: string, r: NoteRef): NoteAction | null {
+  const acts = noteActions(kind, r, NEED_KINDS.includes(kind));
+  const go = acts.find((a) => a.to);
+  const call = acts.find((a) => a.call);
+  if (go && call) return { ...go, label: `«${call.label}» — ${go.label === "Карточка Видео" ? "в карточке Видео" : go.label}` };
+  return go ?? null;
+}
+
+/** Цвет значка в ленте: w — ждёт, r — ошибка, g — готово, b — вышло, d — служебное. */
+export function noteTone(kind: string): "w" | "r" | "g" | "b" | "d" {
+  if (["approval_waiting", "rework", "platform_expiring", "platform_expired", "draft_reminder"].includes(kind)) return "w";
+  if (["publish_error", "texts_error", "monitor_fail", "login_locked"].includes(kind)) return "r";
+  if (["texts_ready", "approved", "report_ready", "ideas_ready"].includes(kind)) return "g";
+  if (["published", "all_published", "platform_connected", "monitor_ok"].includes(kind)) return "b";
+  return "d";
 }

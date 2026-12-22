@@ -1,6 +1,7 @@
 // Установка, вход, коды, сброс пароля, «Мои входы».
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { AUTH, describeDevice } from "../domain/auth.ts";
+import { unreadCount } from "../services/notifications.ts";
 import { keyValueProblem } from "../domain/keys.ts";
 import { audit } from "../services/audit.ts";
 import { iso, type Ctx } from "../services/context.ts";
@@ -139,10 +140,7 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
 
   app.get("/api/me", async (req, reply) => {
     if (!req.person) return reply.code(401).send({ error: "unauthorized" });
-    const unread = ctx.db
-      .prepare("SELECT COUNT(*) AS n FROM notifications WHERE person_id = ? AND read_at IS NULL")
-      .get(req.person.id) as { n: number };
-    return { person: personView(req.person), unreadNotifications: unread.n, approvalQueue: req.person.role === "admin" ? queueSize(ctx) : 0 };
+    return { person: personView(req.person), unreadNotifications: unreadCount(ctx, req.person.id), approvalQueue: req.person.role === "admin" ? queueSize(ctx) : 0 };
   });
 
   // ---- «Мои входы»

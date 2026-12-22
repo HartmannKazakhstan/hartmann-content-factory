@@ -147,7 +147,8 @@ async function connected(ctx: Ctx, admin: PersonRow, platforms: Platform[], ip?:
   const list = platforms.map((p) => `${PLATFORM_NAMES[p]}${getConnection(ctx, p)?.account ? ` (${getConnection(ctx, p)!.account})` : ""}`).join(", ");
   audit(ctx, actorOf(admin, ip), "platform_connected", `Подключено: ${list}${resumed ? ` · ждавших Публикаций выйдет: ${resumed}` : ""}`);
   await notifyAdmins(ctx, "platform_connected", "Площадка подключена",
-    `${list} — подключил(а) ${admin.display_name}.${resumed ? ` Ждавшие подключения Публикации (${resumed}) выйдут сейчас.` : ""}`, "🔌");
+    `${list} — подключил(а) ${admin.display_name}.${resumed ? ` Ждавшие подключения Публикации (${resumed}) выйдут сейчас.` : ""}`, "🔌",
+    { ref: platforms.length === 1 ? platforms[0] : null });
 }
 
 /** Доступ истёк или отозван: отметить, предупредить Админов один раз. */
@@ -157,7 +158,7 @@ export async function markExpired(ctx: Ctx, p: Platform, reason: string): Promis
   upsert(ctx, p, { status: "expired", problem: reason.slice(0, 300) });
   audit(ctx, SERVICE, "platform_expired", `${PLATFORM_NAMES[p]}: доступ истёк — ${reason}`);
   await notifyAdmins(ctx, "platform_expired", `Доступ к ${PLATFORM_NAMES[p]} истёк`,
-    `${reason}\nПубликации ждут подключения и выйдут сами после переподключения: ${ctx.config.publicUrl}/settings/platforms`, "⚠️");
+    `${reason}\nПубликации ждут подключения и выйдут сами после переподключения.`, "⚠️", { ref: p });
 }
 
 // ---------- вход OAuth
@@ -379,7 +380,7 @@ export async function renewAccess(ctx: Ctx): Promise<string[]> {
       ctx.db.prepare("UPDATE platform_connections SET warned_for = ? WHERE platform = ?").run(c.expires_at, p);
       const day = new Date(new Date(c.expires_at).getTime() + 5 * 3600_000).toISOString().slice(0, 10).split("-").reverse().join(".");
       await notifyAdmins(ctx, "platform_expiring", `Доступ к ${PLATFORM_NAMES[p]} истекает ${day}`,
-        `Сервис не смог продлить его сам. Нажмите «Переподключить» в Настройках → Площадки: ${ctx.config.publicUrl}/settings/platforms`, "⏳");
+        `Сервис не смог продлить его сам. Нажмите «Переподключить» в Настройках → Площадки.`, "⏳", { ref: p });
       out.push(`${p}: предупреждение`);
     }
     if (state === "expired") {
