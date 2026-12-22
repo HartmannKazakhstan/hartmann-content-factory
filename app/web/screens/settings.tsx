@@ -483,6 +483,13 @@ function Storage({ value: s, set, admins, disk }: {
             ГБ
           </span>
         </Row>
+        <Row title="Наибольший файл Видео" hint="из бота и из панели; не больше 2000 МБ — столько принимает Telegram-канал">
+          <span className="unit">
+            <input type="text" inputMode="numeric" className="num" style={{ width: 80 }} aria-label="Наибольший файл, МБ" value={String(s.maxUploadMb)}
+              onChange={(e) => set((v) => ({ ...v, maxUploadMb: e.target.value as unknown as number }))} />
+            МБ
+          </span>
+        </Row>
         <Row title="Резервная копия" hint="каждую ночь · 7 на сервере, 30 в Telegram · заработает в Части 9">
           <button type="button" className="btn sm" disabled title="Часть 9 «Резервные копии и хранение»">Сделать сейчас</button>
         </Row>

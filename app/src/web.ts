@@ -4,6 +4,8 @@ import { migrate, openDb } from "./db/index.ts";
 import { buildServer, createCtx } from "./server.ts";
 import { BotPoller } from "./services/bot.ts";
 import { ensureSetupCode } from "./services/setup.ts";
+import { sendDraftReminders } from "./services/intake-bot.ts";
+import { cleanupUploads } from "./services/uploads.ts";
 import { recordChecks, runChecks, systemProbe, webChecks } from "./services/monitor.ts";
 
 const config = loadConfig();
@@ -21,6 +23,21 @@ if (config.telegramFake) app.log.warn("TELEGRAM_FAKE=1: настоящий Teleg
 
 await app.listen({ port: config.port, host: config.host });
 bot.start();
+
+// Приём Видео (тикет 27): напоминание о незаконченном выборе — раз в минуту; недокачанные загрузки — раз в час.
+const reminders = setInterval(() => {
+  sendDraftReminders(ctx).catch((e) => app.log.error(e, "напоминания о Черновиках не отправлены"));
+}, 60_000);
+const uploadsCleanup = () => {
+  try {
+    const n = cleanupUploads(ctx);
+    if (n) app.log.info(`загрузки: удалено недокачанных и старых файлов — ${n}`);
+  } catch (e) {
+    app.log.error(e, "чистка загрузок не удалась");
+  }
+};
+uploadsCleanup();
+const uploadsTimer = setInterval(uploadsCleanup, 3600_000);
 
 // Мониторинг (тикет 24): работник проверяет всё остальное, а веб раз в минуту — жив ли сам работник.
 let watchWorker: NodeJS.Timeout | undefined;
@@ -43,6 +60,8 @@ if (config.monitor) {
 for (const sig of ["SIGTERM", "SIGINT"] as const) {
   process.on(sig, async () => {
     clearInterval(watchWorker);
+    clearInterval(reminders);
+    clearInterval(uploadsTimer);
     bot.stop();
     await app.close();
     db.close();

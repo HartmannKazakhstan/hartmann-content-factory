@@ -6,7 +6,9 @@ import { api, usePath, type Person } from "./lib.tsx";
 import { Keys } from "./screens/admin.tsx";
 import { Login, Reset, Setup, Welcome } from "./screens/auth.tsx";
 import { DevTelegram } from "./screens/devtelegram.tsx";
-import { Home, Journal, Notifications, Sessions, Soon } from "./screens/pages.tsx";
+import { Journal, Notifications, ServerStatus, Sessions, Soon } from "./screens/pages.tsx";
+import { ArchiveScreen, Home, VideoScreen } from "./screens/videos.tsx";
+import { Upload } from "./screens/upload.tsx";
 import { Settings } from "./screens/settings.tsx";
 import { Shell } from "./screens/shell.tsx";
 
@@ -43,7 +45,12 @@ function App() {
 
   const admin = me.person.role === "admin";
   let screen;
-  if (path === "/") screen = <Home me={me.person} />;
+  const video = /^\/videos\/(\d+)(\/replace)?$/.exec(path);
+  if (path === "/") screen = <Home me={me.person} go={go} extra={admin ? <ServerStatus /> : null} />;
+  else if (path === "/upload") screen = <Upload go={go} />;
+  else if (path === "/videos/archive") screen = <ArchiveScreen me={me.person} go={go} />;
+  else if (video?.[2]) screen = <Upload go={go} replaceId={Number(video[1])} />;
+  else if (video) screen = <VideoScreen key={video[1]} id={Number(video[1])} go={go} />;
   else if (path.startsWith("/sessions")) screen = <Sessions />;
   else if (admin && path.startsWith("/keys")) screen = <Keys />;
   else if (admin && path.startsWith("/journal")) screen = <Journal />;

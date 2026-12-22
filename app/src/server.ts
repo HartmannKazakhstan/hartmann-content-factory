@@ -8,6 +8,7 @@ import { authRoutes } from "./routes/auth.ts";
 import { devRoutes } from "./routes/dev.ts";
 import { installHttp } from "./routes/http.ts";
 import { settingsRoutes } from "./routes/settings.ts";
+import { videoRoutes } from "./routes/videos.ts";
 import { legalPage } from "./legal.ts";
 import type { Ctx } from "./services/context.ts";
 import { createCtx } from "./services/create-ctx.ts";
@@ -41,6 +42,7 @@ export async function buildServer(config: Config, db: Db, ctxIn?: Ctx): Promise<
   authRoutes(app, ctx);
   adminRoutes(app, ctx);
   settingsRoutes(app, ctx);
+  await videoRoutes(app, ctx);
   if (config.telegramFake && ctx.telegram instanceof FakeTelegram) devRoutes(app, ctx, ctx.telegram);
 
   // Статика панели (на сервере её позже будет отдавать nginx — тикет 24).

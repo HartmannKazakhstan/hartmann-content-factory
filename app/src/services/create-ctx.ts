@@ -1,4 +1,6 @@
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
+import fs from "node:fs";
+import { checkProbe } from "../domain/intake.ts";
 import path from "node:path";
 import type { Config } from "../config.ts";
 import type { Db } from "../db/index.ts";
@@ -32,6 +34,37 @@ export function createCtx(config: Config, db: Db, overrides: Partial<Ctx> = {}):
         p.on("error", (e) => resolve({ ok: false, output: e.message }));
       }),
     log: (msg, extra) => console.log(msg, extra ?? ""),
+    probe: (file) =>
+      new Promise((resolve) => {
+        execFile(
+          config.ffprobe,
+          ["-v", "error", "-print_format", "json", "-show_format", "-show_streams", file],
+          { timeout: 60_000, maxBuffer: 8 * 1024 * 1024 },
+          (err, stdout) => {
+            if (err && !stdout) {
+              const missing = (err as NodeJS.ErrnoException).code === "ENOENT";
+              return resolve({ ok: false, reason: missing ? "на сервере нет ffprobe" : "файл не читается как видео" });
+            }
+            try {
+              resolve(checkProbe(JSON.parse(stdout)));
+            } catch {
+              resolve({ ok: false, reason: "файл не читается как видео" });
+            }
+          },
+        );
+      }),
+    freeDisk: () => {
+      // Место там, куда пишутся загрузки (обычно тот же диск, что и данные).
+      for (const dir of [config.uploadsDir, config.dataDir]) {
+        try {
+          const s = fs.statfsSync(dir);
+          return s.bavail * s.bsize;
+        } catch {
+          /* папки ещё нет — смотрим следующую */
+        }
+      }
+      return null;
+    },
     ...overrides,
   };
 }

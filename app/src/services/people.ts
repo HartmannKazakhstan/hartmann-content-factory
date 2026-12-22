@@ -75,7 +75,7 @@ function byLogin(ctx: Ctx, login: string): PersonRow | undefined {
     | undefined;
 }
 
-function byTelegram(ctx: Ctx, telegramId: number): PersonRow | undefined {
+export function byTelegram(ctx: Ctx, telegramId: number): PersonRow | undefined {
   return ctx.db.prepare("SELECT * FROM people WHERE telegram_id = ? AND deleted_at IS NULL").get(telegramId) as
     | PersonRow
     | undefined;

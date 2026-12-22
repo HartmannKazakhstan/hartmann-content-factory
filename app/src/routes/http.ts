@@ -72,9 +72,11 @@ export function installHttp(app: FastifyInstance, ctx: Ctx) {
     if (!req.url.startsWith("/api/")) return;
 
     // Меняющие запросы — только JSON и только со своей страницы (форма с чужого сайта так не умеет).
+    // Загрузка Видео по tus (тикет 20) шлёт сам файл; вход и владельца там проверяет onIncomingRequest.
+    const tus = req.url === "/api/uploads" || req.url.startsWith("/api/uploads/");
     if (req.method !== "GET" && req.method !== "HEAD") {
       const ct = String(req.headers["content-type"] ?? "");
-      if (!ct.startsWith("application/json")) return reply.code(415).send({ error: "json_only" });
+      if (!tus && !ct.startsWith("application/json")) return reply.code(415).send({ error: "json_only" });
       const origin = req.headers.origin;
       if (origin) {
         let host = "";

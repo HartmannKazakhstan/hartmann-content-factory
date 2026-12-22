@@ -1,7 +1,7 @@
 ---
 type: task
 status: open
-assignee:
+assignee: claude-session-27
 blocked_by: [26]
 ---
 # Часть 3 «Приём Видео»: бот, загрузка в панели, доска, карточка

@@ -52,6 +52,8 @@ export type StorageSettings = {
   lowDiskGb: number;
   /** Кому из Админов бот присылает Резервные копии (тикет 15); null — первому Админу. */
   backupRecipientId: number | null;
+  /** Наибольший файл Видео, МБ (тикет 20): как у отправки в Telegram-канал через локальный Bot API. */
+  maxUploadMb: number;
 };
 
 export type Settings = {
@@ -183,7 +185,7 @@ export function defaultSettings(): Settings {
       ],
     },
     models: { transcribe: "gpt-transcribe", texts: "gpt-6-luna", report: "gpt-6-luna", ideas: "gpt-6.2-sol" },
-    storage: { deleteAfterDays: 30, lowDiskGb: 3, backupRecipientId: null },
+    storage: { deleteAfterDays: 30, lowDiskGb: 3, backupRecipientId: null, maxUploadMb: 2000 },
   };
 }
 
@@ -343,6 +345,7 @@ function normalizeStorage(v: unknown, adminIds: number[]): StorageSettings {
   return {
     deleteAfterDays: oneOf(o.deleteAfterDays, DELETE_AFTER, "Удалять файлы Видео"),
     lowDiskGb: int(o.lowDiskGb, "Порог «мало места», ГБ", 1, 100),
+    maxUploadMb: o.maxUploadMb === undefined ? 2000 : int(o.maxUploadMb, "Наибольший файл Видео, МБ", 50, 2000),
     backupRecipientId: (rid ?? null) as number | null,
   };
 }
@@ -462,6 +465,7 @@ export function diffSection<K extends SectionId>(id: K, a: Settings[K], b: Setti
     const who = (rid: number | null) => (rid === null ? "первому Админу" : names.people?.[rid] ?? `#${rid}`);
     add("Удалять файлы Видео через", `${x.deleteAfterDays} дн.`, `${y.deleteAfterDays} дн.`);
     add("Порог «мало места»", `${x.lowDiskGb} ГБ`, `${y.lowDiskGb} ГБ`);
+    add("Наибольший файл Видео", `${x.maxUploadMb} МБ`, `${y.maxUploadMb} МБ`);
     add("Куда присылать копии", who(x.backupRecipientId), who(y.backupRecipientId));
   }
   return out;

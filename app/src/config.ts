@@ -30,6 +30,12 @@ export type Config = {
   monitor: boolean;
   /** Почта для вопросов на страницах /privacy и /terms (необязательно). */
   contactEmail: string;
+  /** Загрузки из панели по tus, пока не докачаны (тикет 20): `<dataDir>/uploads`. */
+  uploadsDir: string;
+  /** Файлы Видео: `<dataDir>/videos/<id>/`. */
+  videosDir: string;
+  /** Программа проверки файлов (тикет 20); на сервере ffprobe из пакета ffmpeg. */
+  ffprobe: string;
 };
 
 declare const __BUILD_ID__: string | undefined;
@@ -39,6 +45,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const port = Number(env.PORT ?? 3100);
   // По умолчанию база рядом с app/: на сервере это /opt/content-factory/data (папка из тикета 16).
   const databasePath = env.DATABASE_PATH ?? path.resolve("..", "data", "content-factory.db");
+  const dataDir = databasePath === ":memory:" ? path.resolve("..", "data") : path.dirname(databasePath);
   const publicUrl = (env.PUBLIC_URL ?? `http://127.0.0.1:${port}`).replace(/\/+$/, "");
   return {
     port,
@@ -49,7 +56,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     buildId: typeof __BUILD_ID__ === "string" ? __BUILD_ID__ : "dev",
     envFile: env.ENV_FILE ?? path.resolve("..", ".env"),
     backupsDir: env.BACKUPS_DIR ?? path.resolve("..", "backups"),
-    dataDir: databasePath === ":memory:" ? path.resolve("..", "data") : path.dirname(databasePath),
+    dataDir,
     publicUrl,
     cookieSecure: publicUrl.startsWith("https://"),
     telegramFake: env.TELEGRAM_FAKE === "1",
@@ -58,5 +65,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     botApiLocalUrl: (env.BOT_API_LOCAL_URL ?? "http://127.0.0.1:8081").replace(/\/+$/, ""),
     monitor: env.MONITOR ? env.MONITOR !== "0" : process.platform === "linux",
     contactEmail: env.CONTACT_EMAIL ?? "",
+    uploadsDir: env.UPLOADS_DIR ?? path.join(dataDir, "uploads"),
+    videosDir: env.VIDEOS_DIR ?? path.join(dataDir, "videos"),
+    ffprobe: env.FFPROBE ?? "ffprobe",
   };
 }

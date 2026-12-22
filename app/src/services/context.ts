@@ -3,6 +3,7 @@ import type { Config } from "../config.ts";
 import type { Db } from "../db/index.ts";
 import type { TelegramClient } from "./telegram.ts";
 import type { SecretStore } from "./secrets.ts";
+import type { ProbeResult } from "../domain/intake.ts";
 
 export type Ctx = {
   db: Db;
@@ -15,6 +16,10 @@ export type Ctx = {
   /** Выполнить команду на сервере (перезапуск telegram-bot-api). В тестах — заглушка. */
   runCommand: (cmd: string) => Promise<{ ok: boolean; output: string }>;
   log: (msg: string, extra?: unknown) => void;
+  /** Проверить файл Видео (ffprobe, тикет 20). В тестах — заглушка. */
+  probe: (file: string) => Promise<ProbeResult>;
+  /** Свободно на диске с Видео, байт (null — не узнать). В тестах подменяется. */
+  freeDisk: () => number | null;
   /** Бот подхватывает новый токен без перезапуска службы. */
   onBotTokenChanged?: () => void;
 };

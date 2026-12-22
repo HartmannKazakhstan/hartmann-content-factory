@@ -1,38 +1,8 @@
-// Видео (пока пустая доска), заготовки будущих разделов, «Мои входы», Журнал действий.
+// Блок «Сервер», заготовки будущих разделов, «Мои входы», Журнал действий.
 import { useState } from "react";
-import { ErrorMsg, api, fmtTime, todayLine, useApi, useToast, type Person } from "../lib.tsx";
+import { ErrorMsg, api, fmtTime, useApi, useToast } from "../lib.tsx";
 import { MyNotify } from "./settings.tsx";
 import { Header } from "./shell.tsx";
-
-export function Home({ me }: { me: Person }) {
-  const cols = [
-    ["Черновики и тексты", ""],
-    ["Ждут Одобрения", "wait"],
-    ["На Доработке", ""],
-    ["Выходят", "live"],
-    ["Готово · 7 дней", ""],
-  ];
-  return (
-    <main>
-      <Header title={me.role === "admin" ? "Контент-завод" : "Мои Видео"} sub={`Hartmann Kazakhstan · ${todayLine()}`}>
-        <button className="btn p" disabled title="Загрузка Видео — Часть 3">+ Загрузить Видео</button>
-      </Header>
-      <section className="card">
-        <div className="lbl"><i />Видео</div>
-        <div className="board">
-          {cols.map(([t, c]) => (
-            <div key={t} className={`col ${c}`}>
-              <h3>{t} <span className="num">0</span></h3>
-              <div className="empty">пусто</div>
-            </div>
-          ))}
-        </div>
-        <div className="sub" style={{ marginTop: 16 }}>Приём Видео от бота и из панели появится в Части 3.</div>
-      </section>
-      {me.role === "admin" && <ServerStatus />}
-    </main>
-  );
-}
 
 // ---------- «Сервер»: последняя проверка мониторинга (тикет 24)
 
@@ -42,9 +12,9 @@ type Monitor = {
   checks: { id: string; label: string; ok: boolean; detail: string; since: string; checkedAt: string }[];
 };
 
-function ServerStatus() {
+export function ServerStatus() {
   const { data, error } = useApi<Monitor>("/monitor");
-  if (!data) return error ? <section className="card" style={{ marginTop: 16 }}><ErrorMsg error={error} /></section> : null;
+  if (!data) return error ? <section className="card"><ErrorMsg error={error} /></section> : null;
   const bad = data.checks.filter((c) => !c.ok);
   const head = !data.enabled
     ? "Мониторинг выключен (работает только на сервере)"
@@ -52,7 +22,7 @@ function ServerStatus() {
       ? `Последняя проверка ${fmtTime(data.lastCheckAt)} · ${bad.length ? `сбоев: ${bad.length}` : "всё в порядке"}`
       : "Первая проверка — через минуту после запуска работника";
   return (
-    <section className="card" style={{ marginTop: 16 }}>
+    <section className="card">
       <div className="lbl"><i className={bad.length ? "r" : ""} />Сервер</div>
       <div className="sub" style={{ marginTop: 8 }}>{head}. Проверка раз в 5 минут; при сбое и восстановлении — Уведомление Админам в Telegram.</div>
       {data.checks.length > 0 && (

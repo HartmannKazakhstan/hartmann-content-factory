@@ -121,7 +121,7 @@ describe("критерии 1 и 3: вкладки сохраняют значе�
     expect(again.ideas.minViews).toBe(20000);
     expect(again.ideas.topics.at(-1)).toMatchObject({ name: "ECU tuning", en: "ECU tuning" });
     expect(again.models.texts).toBe("gpt-6.2-sol");
-    expect(again.storage).toEqual({ deleteAfterDays: 90, lowDiskGb: 5, backupRecipientId: 1 });
+    expect(again.storage).toEqual({ deleteAfterDays: 90, lowDiskGb: 5, maxUploadMb: 2000, backupRecipientId: 1 });
 
     const j = journal(t).filter((e) => e.action === "settings").map((e) => e.summary);
     expect(j).toContain("Настройки · Instagram — включена: вкл → выкл");

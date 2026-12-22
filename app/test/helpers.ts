@@ -8,6 +8,7 @@ import { buildServer, createCtx } from "../src/server.ts";
 import type { Ctx } from "../src/services/context.ts";
 import { SecretStore } from "../src/services/secrets.ts";
 import { FakeTelegram, linkIn } from "../src/services/telegram.ts";
+import type { ProbeResult } from "../src/domain/intake.ts";
 
 export type FetchCall = { url: string; init?: RequestInit };
 
@@ -16,6 +17,8 @@ export function makeCtx(opts: { env?: Record<string, string>; fetchReply?: (url:
   const config: Config = {
     ...loadConfig({ DATABASE_PATH: ":memory:", ENV_FILE: path.join(dir, ".env"), BACKUPS_DIR: path.join(dir, "backups"), PUBLIC_URL: "https://content.test" }),
     dataDir: dir,
+    uploadsDir: path.join(dir, "uploads"),
+    videosDir: path.join(dir, "videos"),
     publicDir: "/нет",
     buildId: "test",
   };
@@ -25,6 +28,9 @@ export function makeCtx(opts: { env?: Record<string, string>; fetchReply?: (url:
   let now = new Date("2026-12-21T09:00:00Z");
   const fetchCalls: FetchCall[] = [];
   const commands: string[] = [];
+  // Проверка файла: по умолчанию «это видео HEVC/MOV»; тест может подменить ответ.
+  const probe = { result: { ok: true, info: { container: "MOV", videoCodec: "HEVC", width: 1080, height: 1920, durationSec: 72 } } as ProbeResult, calls: [] as string[] };
+  const disk = { free: 50 * 1024 ** 3 as number | null };
   const ctx = createCtx(config, db, {
     now: () => now,
     telegram,
@@ -39,6 +45,11 @@ export function makeCtx(opts: { env?: Record<string, string>; fetchReply?: (url:
       return { ok: true, output: "" };
     },
     log: () => {},
+    probe: async (file) => {
+      probe.calls.push(file);
+      return probe.result;
+    },
+    freeDisk: () => disk.free,
   });
   return {
     ctx,
@@ -48,6 +59,8 @@ export function makeCtx(opts: { env?: Record<string, string>; fetchReply?: (url:
     telegram,
     fetchCalls,
     commands,
+    probe,
+    disk,
     advance: (ms: number) => {
       now = new Date(now.getTime() + ms);
     },

@@ -140,4 +140,71 @@ export const migrations: Migration[] = [
       ALTER TABLE people ADD COLUMN notify_telegram TEXT;
     `,
   },
+  {
+    id: 5,
+    name: "приём Видео (тикет 27)",
+    sql: `
+      -- Видео: файл (версии — video_files), комментарий и выбор Оператора. Статусы — src/domain/video.ts.
+      CREATE TABLE videos (
+        id              INTEGER PRIMARY KEY,
+        author_id       INTEGER NOT NULL REFERENCES people (id),
+        status          TEXT NOT NULL,
+        status_at       TEXT NOT NULL,
+        title           TEXT NOT NULL,
+        comment         TEXT NOT NULL DEFAULT '',
+        platforms       TEXT NOT NULL DEFAULT '[]',   -- JSON: выбранные Площадки
+        time_kind       TEXT CHECK (time_kind IN ('now', 'next_slot', 'exact')),
+        time_at         TEXT,                         -- для time_kind = 'exact'
+        language        TEXT,                         -- NULL — язык из настроек Площадки
+        source          TEXT NOT NULL CHECK (source IN ('bot', 'panel')),
+        choice_step     TEXT,                         -- бот: platforms / time / date; NULL — выбор закончен
+        choice_done_at  TEXT,
+        reminded_at     TEXT,                         -- напоминание о незаконченном выборе (одно)
+        created_at      TEXT NOT NULL,
+        updated_at      TEXT NOT NULL
+      );
+      CREATE INDEX videos_author ON videos (author_id);
+      CREATE INDEX videos_status ON videos (status, status_at);
+
+      -- Файлы Видео: последняя версия — текущая, прежние — история (тикет 09, п. 4).
+      CREATE TABLE video_files (
+        id                INTEGER PRIMARY KEY,
+        video_id          INTEGER NOT NULL REFERENCES videos (id) ON DELETE CASCADE,
+        version           INTEGER NOT NULL,
+        path              TEXT NOT NULL,
+        original_name     TEXT NOT NULL,
+        size              INTEGER NOT NULL,
+        container         TEXT NOT NULL DEFAULT '',
+        video_codec       TEXT NOT NULL DEFAULT '',
+        width             INTEGER,
+        height            INTEGER,
+        duration_sec      REAL,
+        telegram_file_id  TEXT,                       -- для отправки в Telegram-канал без повторной загрузки
+        source            TEXT NOT NULL CHECK (source IN ('bot', 'panel')),
+        added_by          INTEGER REFERENCES people (id),
+        created_at        TEXT NOT NULL,
+        UNIQUE (video_id, version)
+      );
+
+      -- Загрузки из панели по tus (тикет 20): чья, какой файл, докачана ли. Недокачанные живут 24 ч.
+      CREATE TABLE uploads (
+        id           TEXT PRIMARY KEY,
+        person_id    INTEGER NOT NULL REFERENCES people (id),
+        file_name    TEXT NOT NULL,
+        size         INTEGER NOT NULL,
+        created_at   TEXT NOT NULL,
+        finished_at  TEXT,
+        probe        TEXT                             -- JSON ProbeInfo после проверки ffprobe
+      );
+      CREATE INDEX uploads_person ON uploads (person_id);
+
+      -- Сообщения бота о Видео: ответом на любое из них можно прислать новый файл (замена).
+      CREATE TABLE bot_messages (
+        chat_id     INTEGER NOT NULL,
+        message_id  INTEGER NOT NULL,
+        video_id    INTEGER NOT NULL REFERENCES videos (id) ON DELETE CASCADE,
+        PRIMARY KEY (chat_id, message_id)
+      );
+    `,
+  },
 ];
