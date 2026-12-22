@@ -343,4 +343,16 @@ describe("защита запросов", () => {
     const form = await app.inject({ method: "POST", url: "/api/auth/forgot", headers: { "content-type": "application/x-www-form-urlencoded" }, payload: "login=x" });
     expect(form.statusCode).toBe(415);
   });
+
+  it("адрес с точкой в конце («content.test.») — свой сайт, не bad_origin", async () => {
+    const t = makeCtx();
+    const app = await makeApp(t);
+    const r = await app.inject({
+      method: "POST",
+      url: "/api/auth/login",
+      headers: { "content-type": "application/json", origin: "https://content.test.", host: "content.test" },
+      payload: JSON.stringify({ login: "nobody", password: "x" }),
+    });
+    expect(r.statusCode).not.toBe(403);
+  });
 });

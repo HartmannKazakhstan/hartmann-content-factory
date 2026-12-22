@@ -85,7 +85,9 @@ export function installHttp(app: FastifyInstance, ctx: Ctx) {
         } catch {
           /* пусто */
         }
-        if (host !== req.headers.host) return reply.code(403).send({ error: "bad_origin" });
+        // «content.mydash.asia.» (с точкой в конце) — тот же сайт: nginx отдаёт Host уже без точки.
+        const bare = (h: string) => h.toLowerCase().replace(/\.(?=:\d+$|$)/, "");
+        if (bare(host) !== bare(String(req.headers.host ?? ""))) return reply.code(403).send({ error: "bad_origin" });
       }
     }
 
