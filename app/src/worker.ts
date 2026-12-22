@@ -8,6 +8,7 @@ import { recordChecks, runChecks, systemProbe, workerChecks } from "./services/m
 import { resetStalePublications, runNextPublication } from "./services/publications.ts";
 import { renewAccess } from "./services/platforms.ts";
 import { PLATFORMS, type Platform } from "./domain/types.ts";
+import { makeMissingThumbs } from "./services/thumbs.ts";
 
 const config = loadConfig();
 const db = openDb(config.databasePath);
@@ -71,6 +72,22 @@ const publish = () => {
 };
 timers.push(setInterval(publish, 15_000));
 setTimeout(publish, 3000);
+
+// Превью Видео (тикет 44): кадры новых версий и Видео, загруженных раньше, — раз в минуту, по одному.
+let thumbsBusy = false;
+const thumbs = async () => {
+  if (thumbsBusy) return;
+  thumbsBusy = true;
+  try {
+    const n = await makeMissingThumbs(ctx);
+    if (n) console.log(`превью: сделано кадров — ${n}`);
+  } catch (e) {
+    console.error("превью: сбой", e);
+  } finally {
+    thumbsBusy = false;
+  }
+};
+timers.push(setTimeout(thumbs, 10_000), setInterval(thumbs, 60_000));
 
 // Доступ к Площадкам (тикет 30): продление Threads и Instagram, предупреждение за 7 дней — раз в час.
 const renew = async () => {

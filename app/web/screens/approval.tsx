@@ -5,12 +5,12 @@ import { fmtDuration, fmtSize } from "../../src/domain/intake.ts";
 import { PLATFORM_NAMES } from "../../src/domain/settings.ts";
 import { LANG_SHORT, MAX_CHARS, composePost } from "../../src/domain/texts.ts";
 import { PLATFORMS, type Platform } from "../../src/domain/types.ts";
-import { ApiError, ErrorMsg, Link, Seg, api, fmtTime, useApi, useToast } from "../lib.tsx";
+import { ApiError, ErrorMsg, Link, Seg, api, fmtTime, Thumb, useApi, useToast, type ThumbInfo } from "../lib.tsx";
 import { Header } from "./shell.tsx";
 import { astanaIso } from "./upload.tsx";
 import { DecisionsCard, type TextItem, type VideoFull } from "./videos.tsx";
 
-type Queue = { items: { id: number; title: string; author: string; waitingSince: string; wait: string; platforms: Platform[] }[] };
+type Queue = { items: { id: number; title: string; author: string; waitingSince: string; wait: string; platforms: Platform[]; thumb: ThumbInfo | null }[] };
 type TimeKind = "now" | "next_slot" | "exact";
 type Draft = { title: string; body: string; signature: string; hashtags: string };
 
@@ -62,7 +62,7 @@ export function ApprovalScreen({ id, go, onChanged }: { id: number | null; go: (
             {items.map((q) => (
               <a key={q.id} href={`/approval/${q.id}`} className={`ap-q ${q.id === current ? "on" : ""}`}
                 onClick={(e) => { e.preventDefault(); go(`/approval/${q.id}`); }}>
-                <div className="th" />
+                <Thumb id={q.id} thumb={q.thumb} />
                 <div style={{ minWidth: 0 }}>
                   <b>{q.title}</b>
                   <span>{q.author}</span><br />
@@ -343,7 +343,7 @@ function Review({ id, go, onDecided }: { id: number; go: (to: string) => void; o
         <div className="ap-work">
           <div className="ap-side">
             <div className="video">
-              {file ? <video controls playsInline preload="metadata" src={`/api/videos/${v.id}/file?v=${file.version}`} /> : null}
+              {file ? <video controls playsInline preload="metadata" poster={`/api/videos/${v.id}/thumb?v=${file.version}`} src={`/api/videos/${v.id}/file?v=${file.version}`} /> : null}
               {file?.durationSec ? <span className="dur num">{fmtDuration(file.durationSec)}</span> : null}
             </div>
             <div className="ap-meta">

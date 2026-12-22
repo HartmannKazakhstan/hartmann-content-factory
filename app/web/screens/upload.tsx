@@ -298,7 +298,7 @@ export function Upload({ go, replaceId }: { go: (to: string) => void; replaceId?
         ) : (
           <div>
             <div className="upl">
-              <span className="th" />
+              <LocalThumb file={file} />
               <div style={{ flex: 1, minWidth: 0 }}>
                 <b className="fname">{file.name}</b>
                 <div className="num dim small">
@@ -357,5 +357,23 @@ export function Upload({ go, replaceId }: { go: (to: string) => void; replaceId?
         </button>
       </div>
     </main>
+  );
+}
+
+/** Кадр выбранного файла прямо в браузере (тикет 44); если браузер не умеет этот кодек (HEVC) — серая заглушка. */
+function LocalThumb({ file }: { file: File }) {
+  const [url, setUrl] = useState<string | null>(null);
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    const u = URL.createObjectURL(file);
+    setUrl(u);
+    setReady(false);
+    return () => URL.revokeObjectURL(u);
+  }, [file]);
+  return (
+    <span className={`th${ready ? " has" : ""}`}>
+      {url && <video className="thf" src={`${url}#t=0.5`} muted playsInline preload="metadata" onLoadedData={() => setReady(true)}
+        style={ready ? undefined : { visibility: "hidden" }} />}
+    </span>
   );
 }

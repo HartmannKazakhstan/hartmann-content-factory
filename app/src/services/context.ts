@@ -22,6 +22,8 @@ export type Ctx = {
   probe: (file: string) => Promise<ProbeResult>;
   /** Вытащить звук из Видео в mp3 (ffmpeg, тикет 28). В тестах — заглушка. */
   extractAudio: (file: string, out: string, kbps: number) => Promise<AudioResult>;
+  /** Снять один кадр Видео в JPEG для превью (ffmpeg, тикет 44). В тестах — заглушка. */
+  extractFrame: (file: string, out: string, atSec: number) => Promise<FrameResult>;
   /** Свободно на диске с Видео, байт (null — не узнать). В тестах подменяется. */
   freeDisk: () => number | null;
   /** Адаптеры Площадок вместо настоящих (автотесты, PLATFORMS_FAKE=1). */
@@ -31,6 +33,8 @@ export type Ctx = {
 };
 
 export type AudioResult = { ok: true } | { ok: false; noAudio: boolean; reason: string };
+
+export type FrameResult = { ok: true } | { ok: false; reason: string };
 
 export type Actor = { id: number | null; name: string; ip?: string };
 

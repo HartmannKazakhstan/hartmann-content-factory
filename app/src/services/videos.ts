@@ -31,6 +31,7 @@ import { deliver } from "./notifications.ts";
 import { getSection } from "./settings.ts";
 import { enqueueTexts, textsView } from "./texts.ts";
 import { approvalView, resubmittedWithFile } from "./approval.ts";
+import { ensureThumb, thumbsOf, type Thumb } from "./thumbs.ts";
 import { anyPublished, publicationsView } from "./publications.ts";
 
 export type VideoRow = {
@@ -257,6 +258,8 @@ export type VideoCard = {
   source: "bot" | "panel";
   createdAt: string;
   statusAt: string;
+  /** Кадр текущей версии файла (тикет 44): адрес /api/videos/:id/thumb?v=…, размеры — для формы превью. */
+  thumb: Thumb | null;
 };
 
 function names(ctx: Ctx): Map<number, string> {
@@ -264,7 +267,7 @@ function names(ctx: Ctx): Map<number, string> {
   return new Map(rows.map((r) => [r.id, r.display_name]));
 }
 
-function card(v: VideoRow, who: Map<number, string>): VideoCard {
+function card(v: VideoRow, who: Map<number, string>, thumbs: Map<number, Thumb>): VideoCard {
   return {
     id: v.id,
     title: v.title,
@@ -278,6 +281,7 @@ function card(v: VideoRow, who: Map<number, string>): VideoCard {
     source: v.source,
     createdAt: v.created_at,
     statusAt: v.status_at,
+    thumb: thumbs.get(v.id) ?? null,
   };
 }
 
@@ -301,7 +305,9 @@ export function board(ctx: Ctx, viewer: PersonRow) {
     .all(...(own ? [viewer.id] : [])) as VideoRow[];
   const now = ctx.now();
   const who = names(ctx);
-  const items = withPubs(ctx, rows.filter((v) => onBoard(v.status, new Date(v.status_at), now)).map((v) => card(v, who)));
+  const shown = rows.filter((v) => onBoard(v.status, new Date(v.status_at), now));
+  const thumbs = thumbsOf(ctx, shown.map((v) => v.id));
+  const items = withPubs(ctx, shown.map((v) => card(v, who, thumbs)));
   return {
     columns: BOARD_COLUMNS.map((c) => ({ ...c, items: items.filter((i) => i.column === c.id) })),
     counts: {
@@ -345,7 +351,8 @@ export function archive(ctx: Ctx, viewer: PersonRow, f: { status?: string; autho
     viewer.role === "admin"
       ? activePeople(ctx).map((p) => ({ id: p.id, name: p.display_name, role: p.role }))
       : [];
-  return { items: rows.map((v) => card(v, who)), authors, statuses: Object.entries(VIDEO_STATUS_LABEL).map(([id, label]) => ({ id, label })) };
+  const thumbs = thumbsOf(ctx, rows.map((v) => v.id));
+  return { items: rows.map((v) => card(v, who, thumbs)), authors, statuses: Object.entries(VIDEO_STATUS_LABEL).map(([id, label]) => ({ id, label })) };
 }
 
 /** Всё для карточки Видео. */
@@ -359,7 +366,7 @@ export function videoView(ctx: Ctx, viewer: PersonRow, id: number) {
   const settings = getSection(ctx, "platforms");
   const enabled = enabledPlatforms(ctx);
   return {
-    ...card(v, who),
+    ...card(v, who, thumbsOf(ctx, [v.id])),
     comment: v.comment,
     time: { kind: v.time_kind, at: v.time_at, label: timeLabel(v.time_kind, v.time_at) },
     choiceStep: v.choice_step,
@@ -391,6 +398,17 @@ export function videoView(ctx: Ctx, viewer: PersonRow, id: number) {
       deleteDraft: canDeleteDraft(me, v),
     },
   };
+}
+
+/** Кадр версии для превью: только тем, кто видит Видео. Кадра ещё нет — снимается сейчас. */
+export async function thumbFor(ctx: Ctx, viewer: PersonRow, id: number, version?: number): Promise<string> {
+  const v = visibleVideo(ctx, viewer, id);
+  const f = version
+    ? (ctx.db.prepare("SELECT * FROM video_files WHERE video_id = ? AND version = ?").get(v.id, version) as FileRow | undefined)
+    : currentFile(ctx, v.id);
+  const out = f ? await ensureThumb(ctx, f) : null;
+  if (!out) throw new UserError("Превью нет", "not_found", 404);
+  return out;
 }
 
 /** Файл версии для просмотра в карточке. */

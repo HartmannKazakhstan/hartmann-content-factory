@@ -270,6 +270,14 @@ details.more summary:hover { color: #fff; }
 .v:hover { border-color: var(--line2); text-decoration: none; }
 .v .th { height: 56px; border-radius: 6px; margin-bottom: 10px; background: linear-gradient(135deg, #2a2a2a, #1c1c1c); position: relative; overflow: hidden; }
 .v .th::after { content: "▶"; position: absolute; right: 8px; bottom: 5px; color: #555; font-size: 11px; }
+/* Превью (тикет 44): кадр целиком, по бокам — он же размыто. На доске — по форме ролика, вертикальное — не выше 220 px. */
+.v .th { display: block; }
+.v .th.has { height: auto; aspect-ratio: var(--ar, 16 / 9); max-height: 220px; width: 100%; }
+.v .th.has::after { color: #fff; opacity: .85; text-shadow: 0 1px 3px #000; z-index: 2; }
+.th.has { position: relative; overflow: hidden; background: #111; }
+.th .thb, .th .thf { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.th .thb { object-fit: cover; filter: blur(14px) brightness(.55); transform: scale(1.25); }
+.th .thf { object-fit: contain; z-index: 1; }
 .v .tt { font-weight: 600; font-size: 12.5px; overflow-wrap: anywhere; }
 .v .mt { color: var(--dim); font-size: 11px; margin: 2px 0 8px; }
 .dots { display: flex; gap: 6px; margin-top: 10px; }

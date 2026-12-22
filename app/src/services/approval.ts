@@ -12,6 +12,7 @@ import { iso, type Ctx } from "./context.ts";
 import { deliver } from "./notifications.ts";
 import { UserError, actorOf, getPerson, notifyAdmins, type PersonRow } from "./people.ts";
 import { getSection } from "./settings.ts";
+import { thumbsOf } from "./thumbs.ts";
 import { enqueueTexts, platformsOf } from "./texts.ts";
 import { schedulePublications, takenTimes } from "./publications.ts";
 import { currentFile, enabledPlatforms, getVideo, personOf, visibleVideo, type VideoRow } from "./videos.ts";
@@ -63,6 +64,7 @@ export function approvalQueue(ctx: Ctx) {
   const rows = ctx.db.prepare("SELECT * FROM videos WHERE status = 'awaiting_approval' ORDER BY status_at, id").all() as VideoRow[];
   const people = new Map((ctx.db.prepare("SELECT id, display_name FROM people").all() as { id: number; display_name: string }[]).map((p) => [p.id, p.display_name]));
   const now = ctx.now();
+  const thumbs = thumbsOf(ctx, rows.map((v) => v.id));
   return {
     items: rows.map((v) => ({
       id: v.id,
@@ -71,6 +73,7 @@ export function approvalQueue(ctx: Ctx) {
       waitingSince: v.status_at,
       wait: waitLabel(new Date(v.status_at), now),
       platforms: platformsOf(v),
+      thumb: thumbs.get(v.id) ?? null,
     })),
   };
 }

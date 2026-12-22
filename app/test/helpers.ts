@@ -5,7 +5,7 @@ import path from "node:path";
 import { loadConfig, type Config } from "../src/config.ts";
 import { migrate, openDb } from "../src/db/index.ts";
 import { buildServer, createCtx } from "../src/server.ts";
-import type { AudioResult, Ctx } from "../src/services/context.ts";
+import type { AudioResult, Ctx, FrameResult } from "../src/services/context.ts";
 import { SecretStore } from "../src/services/secrets.ts";
 import { FakeTelegram, linkIn } from "../src/services/telegram.ts";
 import type { ProbeResult } from "../src/domain/intake.ts";
@@ -33,6 +33,8 @@ export function makeCtx(opts: { env?: Record<string, string>; fetchReply?: (url:
   const disk = { free: 50 * 1024 ** 3 as number | null };
   // Звук из Видео (ffmpeg): по умолчанию — маленький mp3; тест может сказать «звука нет» или «ffmpeg нет».
   const audio = { result: { ok: true } as AudioResult, calls: [] as string[] };
+  // Кадр для превью (ffmpeg): по умолчанию — маленький «JPEG»; тест может сказать «ffmpeg нет».
+  const frame = { result: { ok: true } as FrameResult, calls: [] as { file: string; at: number }[] };
   const ctx = createCtx(config, db, {
     now: () => now,
     telegram,
@@ -57,6 +59,11 @@ export function makeCtx(opts: { env?: Record<string, string>; fetchReply?: (url:
       if (audio.result.ok) fs.writeFileSync(out, "ID3 fake mp3");
       return audio.result;
     },
+    extractFrame: async (file, out, at) => {
+      frame.calls.push({ file, at });
+      if (frame.result.ok) fs.writeFileSync(out, Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]));
+      return frame.result;
+    },
   });
   return {
     ctx,
@@ -69,6 +76,7 @@ export function makeCtx(opts: { env?: Record<string, string>; fetchReply?: (url:
     probe,
     disk,
     audio,
+    frame,
     advance: (ms: number) => {
       now = new Date(now.getTime() + ms);
     },

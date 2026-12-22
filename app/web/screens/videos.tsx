@@ -5,7 +5,7 @@ import { LANG_LABEL, PLATFORM_ABBR, PLATFORM_NAMES } from "../../src/domain/sett
 import { LANG_CHOICES, LANG_SHORT, MAX_CHARS, composePost } from "../../src/domain/texts.ts";
 import { PLATFORMS, type Platform } from "../../src/domain/types.ts";
 import { icons } from "../icons.tsx";
-import { ApiError, ErrorMsg, Link, api, fmtTime, todayLine, useApi, useToast, type Person } from "../lib.tsx";
+import { ApiError, ErrorMsg, Link, api, fmtTime, todayLine, Thumb, useApi, useToast, type Person, type ThumbInfo } from "../lib.tsx";
 import { Header } from "./shell.tsx";
 import { MoveSheet } from "./calendar.tsx";
 import { ChoiceForm, emptyChoice, choiceBody, type ChoiceState } from "./upload.tsx";
@@ -25,6 +25,8 @@ type Card = {
   /** Статусы Публикаций (тикет 30): точки на доске. */
   pubs?: Partial<Record<Platform, string>>;
   pubError?: boolean;
+  /** Кадр текущей версии (тикет 44). */
+  thumb: ThumbInfo | null;
 };
 type Board = {
   columns: { id: string; title: string; items: Card[] }[];
@@ -87,7 +89,7 @@ export function Home({ me, go, extra }: { me: Person; go: (to: string) => void; 
               {c.items.length === 0 && <div className="empty">пусто</div>}
               {c.items.map((v) => (
                 <a key={v.id} className="v" href={`/videos/${v.id}`} onClick={(e) => { e.preventDefault(); go(`/videos/${v.id}`); }}>
-                  <div className="th" />
+                  <Thumb id={v.id} thumb={v.thumb} />
                   <div className="tt">{v.title}</div>
                   <div className="mt">{v.author} · {v.when}</div>
                   {c.id === "drafts" || c.id === "done" ? <span className={`pill ${statusTone(v.status)}`}>{v.statusLabel}</span> : null}
@@ -110,7 +112,7 @@ export function Home({ me, go, extra }: { me: Person; go: (to: string) => void; 
         {data && all.filter(f[2]).length === 0 && <div className="empty">Пусто. Пришлите Видео боту или нажмите «Загрузить».</div>}
         {all.filter(f[2]).map((v) => (
           <a key={v.id} className="vi" href={`/videos/${v.id}`} onClick={(e) => { e.preventDefault(); go(`/videos/${v.id}`); }}>
-            <span className="th" />
+            <Thumb id={v.id} thumb={v.thumb} />
             <div style={{ minWidth: 0 }}>
               <b>{v.title}</b>
               <small>{v.author} · {fmtTime(v.createdAt)}</small>
@@ -336,7 +338,7 @@ export function VideoScreen({ id, go }: { id: number; go: (to: string) => void }
 
       <section className="card vtop">
         <div className="video">
-          {file ? <video controls playsInline preload="metadata" src={`/api/videos/${v.id}/file?v=${file.version}`} /> : null}
+          {file ? <video controls playsInline preload="metadata" poster={`/api/videos/${v.id}/thumb?v=${file.version}`} src={`/api/videos/${v.id}/file?v=${file.version}`} /> : null}
           {file?.durationSec ? <span className="dur num">{fmtDuration(file.durationSec)}</span> : null}
         </div>
         <div style={{ minWidth: 0 }}>

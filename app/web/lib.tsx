@@ -1,5 +1,5 @@
 // Запросы к API, маленький роутер, общие кусочки интерфейса.
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type CSSProperties, type ReactNode } from "react";
 
 export type Person = { id: number; name: string; role: "admin" | "operator"; login: string | null; publishMode: string };
 
@@ -125,4 +125,29 @@ export function ErrorMsg({ error }: { error: string | null }) {
 
 export function initials(name: string): string {
   return name.trim().slice(0, 1).toUpperCase() || "?";
+}
+
+/** Кадр текущей версии файла Видео (тикет 44): номер версии — для адреса, размеры — для формы. */
+export type ThumbInfo = { v: number; w: number | null; h: number | null };
+
+/**
+ * Превью Видео: кадр целиком (contain), по бокам — тот же кадр размыто, чтобы 9:16 и 16:9 не обрезались
+ * и не оставляли пустых полос. Нет кадра или не загрузился — прежняя серая заглушка.
+ */
+export function Thumb({ id, thumb, className = "th" }: { id: number; thumb: ThumbInfo | null | undefined; className?: string }) {
+  const [bad, setBad] = useState<string | null>(null);
+  const src = thumb ? `/api/videos/${id}/thumb?v=${thumb.v}` : null;
+  const ok = src !== null && bad !== src;
+  const ar = thumb?.w && thumb?.h ? `${thumb.w} / ${thumb.h}` : undefined;
+  return (
+    <span className={`${className}${ok ? " has" : ""}${thumb?.w && thumb?.h && thumb.h > thumb.w ? " tall" : ""}`}
+      style={ar ? ({ "--ar": ar } as CSSProperties) : undefined}>
+      {ok && (
+        <>
+          <img className="thb" src={src} alt="" aria-hidden="true" loading="lazy" decoding="async" />
+          <img className="thf" src={src} alt="" loading="lazy" decoding="async" onError={() => setBad(src)} />
+        </>
+      )}
+    </span>
+  );
 }

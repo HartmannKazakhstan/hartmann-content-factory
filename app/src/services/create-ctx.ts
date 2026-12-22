@@ -4,7 +4,7 @@ import { checkProbe } from "../domain/intake.ts";
 import path from "node:path";
 import type { Config } from "../config.ts";
 import type { Db } from "../db/index.ts";
-import type { Ctx } from "./context.ts";
+import type { Ctx, FrameResult } from "./context.ts";
 import { SecretStore } from "./secrets.ts";
 import { FakeTelegram, HttpTelegram } from "./telegram.ts";
 
@@ -71,6 +71,32 @@ export function createCtx(config: Config, db: Db, overrides: Partial<Ctx> = {}):
           },
         );
       }),
+    extractFrame: (file, out, atSec) => {
+      // Кадр с поворотом как у телефона (ffmpeg поворачивает сам), длинная сторона — до 640 px, JPEG ~30–60 КБ.
+      // Один поток: VPS — 1 vCPU, а ffmpeg живёт в лимите памяти службы (у веба — 256 МБ).
+      const run = (at: number) =>
+        new Promise<FrameResult>((resolve) => {
+          execFile(
+            config.ffmpeg,
+            ["-v", "error", "-y", "-threads", "1", "-ss", at.toFixed(2), "-i", file, "-frames:v", "1", "-an",
+              "-vf", "scale='if(gt(iw,ih),min(640,iw),-2)':'if(gt(iw,ih),-2,min(640,ih))'", "-q:v", "4", "-f", "mjpeg", out],
+            { timeout: 60_000, maxBuffer: 4 * 1024 * 1024 },
+            (err, _stdout, stderr) => {
+              if (err && (err as NodeJS.ErrnoException).code === "ENOENT") return resolve({ ok: false, reason: "на сервере нет ffmpeg" });
+              let size = 0;
+              try {
+                size = fs.statSync(out).size;
+              } catch {
+                /* кадра нет */
+              }
+              if (!err && size > 0) return resolve({ ok: true });
+              resolve({ ok: false, reason: `ffmpeg: ${String(stderr || err?.message || "пустой кадр").trim().split("\n").pop()?.slice(0, 200)}` });
+            },
+          );
+        });
+      // Если метка дальше конца файла — кадр пустой; тогда берём самый первый.
+      return run(atSec).then((r) => (r.ok || atSec === 0 || r.reason === "на сервере нет ffmpeg" ? r : run(0)));
+    },
     freeDisk: () => {
       // Место там, куда пишутся загрузки (обычно тот же диск, что и данные).
       for (const dir of [config.uploadsDir, config.dataDir]) {

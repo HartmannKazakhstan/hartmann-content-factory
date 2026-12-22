@@ -19,6 +19,7 @@ import {
   finishChoice,
   replaceFile,
   setComment,
+  thumbFor,
   videoView,
   visibleVideo,
 } from "../services/videos.ts";
@@ -169,6 +170,14 @@ export async function videoRoutes(app: FastifyInstance, ctx: Ctx) {
   app.post("/api/videos/:id/delete", { preHandler: requireAuth }, async (req) => {
     deleteDraft(ctx, req.person!, Number((req.params as any).id), req.ip);
     return { ok: true };
+  });
+
+  // ---------- превью: кадр версии (тикет 44), права — как у самого файла
+  app.get("/api/videos/:id/thumb", { preHandler: requireAuth }, async (req, reply) => {
+    const out = await thumbFor(ctx, req.person!, Number((req.params as any).id), Number((req.query as any).v) || undefined);
+    // Адрес с ?v= меняется вместе с версией файла — картинку можно держать в кэше браузера.
+    reply.header("content-type", "image/jpeg").header("cache-control", "private, max-age=604800");
+    return reply.send(fs.createReadStream(out));
   });
 
   // ---------- просмотр файла в карточке (только тем, кто видит Видео)
