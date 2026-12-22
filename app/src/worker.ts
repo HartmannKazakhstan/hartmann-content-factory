@@ -3,7 +3,7 @@ import { loadConfig } from "./config.ts";
 import { migrate, openDb } from "./db/index.ts";
 import { createCtx } from "./services/create-ctx.ts";
 import { cleanupOld } from "./services/audit.ts";
-import { resetStaleJobs, runNextTextJob } from "./services/texts.ts";
+import { enqueueOrphans, resetStaleJobs, runNextTextJob } from "./services/texts.ts";
 import { recordChecks, runChecks, systemProbe, workerChecks } from "./services/monitor.ts";
 
 const config = loadConfig();
@@ -26,6 +26,8 @@ const timers = [setInterval(hourly, 3600_000)];
 // Тексты публикации (тикет 28): очередь text_jobs в базе, по одной задаче за раз.
 const stale = resetStaleJobs(ctx);
 if (stale) console.log(`тексты: возвращено в очередь задач после перезапуска — ${stale}`);
+const orphans = enqueueOrphans(ctx);
+if (orphans) console.log(`тексты: поставлено в очередь Видео, ждавших текстов, — ${orphans}`);
 let textsBusy = false;
 const texts = async () => {
   if (textsBusy) return;

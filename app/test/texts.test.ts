@@ -13,7 +13,7 @@ import { defaultSettings } from "../src/domain/settings.ts";
 import type { Platform } from "../src/domain/types.ts";
 import { handleUpdate } from "../src/services/bot.ts";
 import { getPerson } from "../src/services/people.ts";
-import { runNextTextJob } from "../src/services/texts.ts";
+import { enqueueOrphans, runNextTextJob } from "../src/services/texts.ts";
 import { createVideo } from "../src/services/videos.ts";
 import { Browser, installAdmin, linkIn, makeApp, makeCtx, startPayload, tokenFrom, type T } from "./helpers.ts";
 
@@ -178,6 +178,16 @@ describe("Тексты публикации", () => {
 
     // Уведомление Оператору «Тексты готовы»
     expect(t.telegram.lastTo(ERZHAN.id)!.text).toMatch(/Тексты готовы[\s\S]*ждёт Одобрения/);
+  });
+
+  it("Видео, ждавшие текстов без задачи (загружены до Части 4), подхватываются при старте работника", async () => {
+    ai(() => openaiTexts(posts(["youtube"])));
+    const id = newVideo("erzhan", ["youtube"]);
+    t.ctx.db.exec("DELETE FROM text_jobs");
+    expect(enqueueOrphans(t.ctx)).toBe(1);
+    expect(enqueueOrphans(t.ctx)).toBe(0);
+    await runAll();
+    expect((await erzhan.get(`/api/videos/${id}`)).json).toMatchObject({ status: "awaiting_approval" });
   });
 
   it("Видео Админа после текстов — сразу «Выходит»; без речи — тексты по комментарию", async () => {

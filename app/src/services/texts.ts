@@ -84,6 +84,18 @@ export function resetStaleJobs(ctx: Ctx): number {
   return Number(ctx.db.prepare("UPDATE text_jobs SET started_at = NULL WHERE done_at IS NULL AND started_at IS NOT NULL").run().changes);
 }
 
+/** Видео в «Готовятся тексты» без открытой задачи (например, загруженные до Части 4) — в очередь. */
+export function enqueueOrphans(ctx: Ctx): number {
+  const ids = ctx.db
+    .prepare(
+      `SELECT id FROM videos v WHERE status = 'texts_pending'
+         AND NOT EXISTS (SELECT 1 FROM text_jobs j WHERE j.video_id = v.id AND j.done_at IS NULL) ORDER BY id`,
+    )
+    .all() as { id: number }[];
+  for (const { id } of ids) enqueueTexts(ctx, id);
+  return ids.length;
+}
+
 /** Взять следующую задачу и выполнить. Возвращает false, если очередь пуста. */
 export async function runNextTextJob(ctx: Ctx): Promise<boolean> {
   const job = ctx.db.prepare("SELECT * FROM text_jobs WHERE done_at IS NULL AND started_at IS NULL ORDER BY id LIMIT 1").get() as JobRow | undefined;
