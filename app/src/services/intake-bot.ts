@@ -177,9 +177,9 @@ export async function handleBotFile(ctx: Ctx, m: TgMessage, file: TgFile & { fil
 
   if (target) {
     try {
-      const { version } = replaceFile(ctx, person, target.video_id, got.file, "bot");
+      const { version, resubmitted } = await replaceFile(ctx, person, target.video_id, got.file, "bot");
       const v = getVideo(ctx, target.video_id)!;
-      const msg = await say(`🔁 Файл Видео «${v.title}» заменён: версия ${version} (${fmtSize(got.file.size)}). Прежний файл остался в истории.`,
+      const msg = await say(`🔁 Файл Видео «${v.title}» заменён: версия ${version} (${fmtSize(got.file.size)}). Прежний файл остался в истории.${resubmitted ? "\nВидео снова ждёт Одобрения Админа." : ""}`,
         [[{ text: "Открыть в панели", url: panelUrl(ctx, v.id) }]]);
       remember(ctx, chat, msg, v.id);
     } catch (e) {

@@ -248,4 +248,25 @@ export const migrations: Migration[] = [
       CREATE INDEX text_jobs_open ON text_jobs (done_at, id);
     `,
   },
+  {
+    id: 7,
+    name: "Одобрение (тикет 29)",
+    sql: `
+      -- Момент Одобрения и кто одобрил: от него считаются «Сейчас» и Слоты (Видео без Одобрения — NULL).
+      ALTER TABLE videos ADD COLUMN approved_at TEXT;
+      ALTER TABLE videos ADD COLUMN approved_by INTEGER REFERENCES people (id);
+
+      -- История решений по Видео: Одобрено, На Доработку, Отклонено, Отозвано, снова на Одобрение, правка предложения.
+      CREATE TABLE video_decisions (
+        id            INTEGER PRIMARY KEY,
+        video_id      INTEGER NOT NULL REFERENCES videos (id) ON DELETE CASCADE,
+        kind          TEXT NOT NULL CHECK (kind IN ('approved', 'rework', 'rejected', 'withdrawn', 'resubmitted', 'proposal')),
+        comment       TEXT NOT NULL DEFAULT '',
+        person_id     INTEGER REFERENCES people (id),
+        file_version  INTEGER,
+        created_at    TEXT NOT NULL
+      );
+      CREATE INDEX video_decisions_video ON video_decisions (video_id, id);
+    `,
+  },
 ];

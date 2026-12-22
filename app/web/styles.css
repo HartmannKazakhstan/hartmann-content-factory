@@ -379,3 +379,82 @@ button.link { background: none; border: none; padding: 0; color: var(--lime); fo
   .pubs { grid-template-columns: minmax(0, 1fr); gap: 16px; }
   .pub { padding: 16px; }
 }
+
+/* Одобрение (тикет 29) — эталон prototypes/design/approval-dark.html */
+.btn.w { background: rgba(255, 122, 26, .1); color: var(--orange2); }
+.btn.w:hover { background: rgba(255, 122, 26, .18); }
+.btn.gh { background: transparent; color: var(--dim); padding: 0 10px 0 6px; }
+.btn.gh:hover { color: #fff; background: #1c1c1c; }
+.note.rw { background: #1c1210; border-color: #3a2216; }
+.note.rw small { color: var(--orange); }
+.ap-queue { display: flex; gap: 12px; margin-top: 16px; overflow-x: auto; padding-bottom: 2px; }
+.ap-q { min-width: 240px; max-width: 320px; background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 12px; display: flex; gap: 12px; align-items: center; color: var(--txt); transition: border-color .15s; }
+.ap-q:hover { border-color: var(--line2); text-decoration: none; }
+.ap-q.on { border-color: var(--orange); background: #1c1712; }
+.ap-q .th { width: 36px; height: 48px; background: linear-gradient(160deg, #2e2e2e, #1a1a1a); flex: none; border-radius: 4px; }
+.ap-q b { display: block; font-size: 13px; font-weight: 600; margin-bottom: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ap-q span { color: var(--dim); font-size: 11.5px; }
+.ap-q .age { color: var(--orange2); }
+.ap-steps { display: flex; gap: 6px; }
+.ap-st { flex: 1; min-width: 0; background: none; border: none; border-top: 2px solid #262626; color: var(--dim2); text-align: left; padding: 12px 0 0; font-size: 11px; letter-spacing: .8px; text-transform: uppercase; display: flex; align-items: center; gap: 8px; white-space: nowrap; overflow: hidden; }
+.ap-st .t { overflow: hidden; text-overflow: ellipsis; }
+.ap-st .n { width: 20px; height: 20px; border-radius: 50%; border: 1px solid #333; display: grid; place-items: center; font-size: 10.5px; letter-spacing: 0; flex: none; }
+.ap-st.done { border-color: #5c6a1b; color: var(--dim); }
+.ap-st.done .n { background: #2a3010; border-color: #5c6a1b; color: var(--lime); }
+.ap-st.on { border-color: var(--lime); color: var(--txt); }
+.ap-st.on .n { background: var(--lime); border-color: var(--lime); color: #111; font-weight: 700; }
+.ap-work { display: grid; grid-template-columns: 220px minmax(0, 720px); gap: 32px; margin-top: 28px; }
+.ap-meta { margin-top: 16px; display: flex; flex-direction: column; font-size: 12.5px; }
+.ap-meta div { display: flex; justify-content: space-between; gap: 10px; padding: 9px 0; border-bottom: 1px solid #1f1f1f; }
+.ap-meta div:last-child { border-bottom: none; }
+.ap-meta span { color: var(--dim); }
+.ap-h2 { font-size: 18px; font-weight: 600; margin: 10px 0 0; overflow-wrap: anywhere; }
+.ap-lang { font-size: 12px; font-weight: 400; margin-left: 6px; }
+.ap-pane .note { margin-top: 20px; }
+.ap-field { margin-top: 24px; }
+.ap-field label em.bad { color: #ff7b7b; }
+.ap-pane input[type=text], .ap-pane textarea { width: 100%; }
+.ap-pane textarea { min-height: 120px; }
+.ap-plats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.ap-pl { display: flex; align-items: center; gap: 12px; background: var(--panel2); border: 1px solid var(--line); padding: 0 14px; height: 46px; border-radius: 8px; color: var(--txt); user-select: none; transition: border-color .15s; min-width: 0; }
+.ap-pl:hover:not(:disabled) { border-color: var(--line2); }
+.ap-pl:disabled { opacity: .4; cursor: not-allowed; }
+.ap-pl .cb { width: 18px; height: 18px; border: 1.5px solid #444; border-radius: 5px; display: grid; place-items: center; font-size: 11px; color: #111; font-weight: 700; flex: none; }
+.ap-pl.on { border-color: #3e4717; background: #171a10; }
+.ap-pl.on .cb { background: var(--lime); border-color: var(--lime); }
+.ap-pl.on .cb::after { content: "✓"; }
+.ap-pl small { margin-left: auto; color: var(--dim2); font-size: 11px; white-space: nowrap; }
+.ap-file { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 16px; color: var(--orange2); font-size: 12.5px; }
+.ap-pane .fixed { color: var(--dim); font-size: 12px; margin-top: 16px; }
+.ap-working { margin-top: 20px; box-shadow: none; }
+.ap-bar { display: flex; align-items: center; gap: 10px; margin-top: 32px; padding-top: 20px; border-top: 1px solid #222; }
+.ap-bar .cnt { color: var(--dim2); font-size: 11.5px; margin-right: 6px; }
+.ap-sum { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 20px; }
+.ap-sum div { background: var(--panel2); border: 1px solid var(--line); padding: 12px 14px; border-radius: 8px; }
+.ap-sum b { display: block; font-size: 13px; font-weight: 600; margin-bottom: 2px; }
+.ap-sum span { color: var(--dim); font-size: 11.5px; }
+.ap-sum .x { opacity: .45; }
+.ap-acts { display: flex; flex-direction: column; gap: 12px; }
+.ap-acts .acts { display: flex; gap: 10px; flex-wrap: wrap; }
+.ap-hist { display: flex; flex-direction: column; margin-top: 8px; }
+.ap-h { padding: 12px 0; border-bottom: 1px solid #1f1f1f; display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; }
+.ap-h:last-child { border-bottom: none; }
+.ap-h b { font-weight: 600; }
+.ap-h.approved b { color: var(--lime); }
+.ap-h.rework b { color: var(--orange2); }
+.ap-h.rejected b { color: #ff7b7b; }
+.ap-h .c { flex-basis: 100%; color: #cfcfcf; white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 900px) {
+  .ap-work { grid-template-columns: minmax(0, 1fr); gap: 20px; }
+  .ap-side { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 16px; align-items: start; }
+  .ap-side .ap-meta { margin-top: 0; }
+  .ap-st:not(.on) { flex: none; padding-right: 6px; }
+  .ap-st:not(.on) .t { display: none; }
+  .ap-bar { flex-wrap: wrap; row-gap: 10px; }
+  .ap-bar .btn.p { flex: 1 1 100%; order: 9; }
+  .ap-plats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ap-sum { grid-template-columns: minmax(0, 1fr); }
+}
+.ap-hint { color: var(--dim2); font-size: 12px; margin-top: 10px; }
+.ap-pl .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 1300px) and (min-width: 901px) { .ap-plats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

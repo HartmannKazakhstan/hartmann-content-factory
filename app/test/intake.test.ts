@@ -342,7 +342,7 @@ describe("Приём Видео", () => {
     // В панели
     const { id: up } = await uploadWithBreak(app, erzhan, Buffer.alloc(4000, 3), "v3.MOV");
     const r = await erzhan.post(`/api/videos/${id}/replace`, { uploadId: up });
-    expect(r.json).toEqual({ version: 3 });
+    expect(r.json).toEqual({ version: 3, resubmitted: false });
     const v = (await erzhan.get(`/api/videos/${id}`)).json;
     expect(v.files.map((f: any) => [f.version, f.name, f.source])).toEqual([[3, "v3.MOV", "panel"], [2, "v2.mp4", "bot"], [1, "v1.mp4", "bot"]]);
     expect(v.can.replace).toBe(true);

@@ -9,6 +9,7 @@ import { DevTelegram } from "./screens/devtelegram.tsx";
 import { Journal, Notifications, ServerStatus, Sessions, Soon } from "./screens/pages.tsx";
 import { ArchiveScreen, Home, VideoScreen } from "./screens/videos.tsx";
 import { Upload } from "./screens/upload.tsx";
+import { ApprovalScreen } from "./screens/approval.tsx";
 import { Settings } from "./screens/settings.tsx";
 import { Shell } from "./screens/shell.tsx";
 
@@ -16,7 +17,7 @@ const PUBLIC = ["/login", "/reset", "/welcome", "/setup", "/dev/telegram"];
 
 function App() {
   const [path, go] = usePath();
-  const [me, setMe] = useState<{ person: Person; unreadNotifications: number } | null | "anon">(null);
+  const [me, setMe] = useState<{ person: Person; unreadNotifications: number; approvalQueue: number } | null | "anon">(null);
 
   const loadMe = useCallback(() => {
     api("/me").then(setMe).catch(() => setMe("anon"));
@@ -51,6 +52,10 @@ function App() {
   else if (path === "/videos/archive") screen = <ArchiveScreen me={me.person} go={go} />;
   else if (video?.[2]) screen = <Upload go={go} replaceId={Number(video[1])} />;
   else if (video) screen = <VideoScreen key={video[1]} id={Number(video[1])} go={go} />;
+  else if (admin && /^\/approval(\/\d+)?$/.test(path)) {
+    const m = /^\/approval\/(\d+)$/.exec(path);
+    screen = <ApprovalScreen id={m ? Number(m[1]) : null} go={go} onChanged={loadMe} />;
+  }
   else if (path.startsWith("/sessions")) screen = <Sessions />;
   else if (admin && path.startsWith("/keys")) screen = <Keys />;
   else if (admin && path.startsWith("/journal")) screen = <Journal />;
@@ -59,7 +64,7 @@ function App() {
   else screen = <Soon path={path} />;
 
   return (
-    <Shell me={me.person} unread={me.unreadNotifications} path={path} go={go}>
+    <Shell me={me.person} unread={me.unreadNotifications} queue={me.approvalQueue} path={path} go={go}>
       {screen}
     </Shell>
   );

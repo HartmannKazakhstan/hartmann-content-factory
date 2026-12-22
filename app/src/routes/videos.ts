@@ -23,6 +23,7 @@ import {
   visibleVideo,
 } from "../services/videos.ts";
 import { changeLanguage, editText, retryTexts, rewritePlatform } from "../services/texts.ts";
+import { approvalQueue, approve, reject, resubmit, rewriteByFile, saveProposal, sendToRework, withdraw } from "../services/approval.ts";
 import { requireAuth, str } from "./http.ts";
 
 const choiceOf = (ctx: Ctx, body: any, size: number) => {
@@ -89,7 +90,7 @@ export async function videoRoutes(app: FastifyInstance, ctx: Ctx) {
     const id = Number((req.params as any).id);
     visibleVideo(ctx, req.person!, id);
     const up = takeUpload(ctx, req.person!, (req.body as any)?.uploadId);
-    const r = replaceFile(ctx, req.person!, id, up, "panel", req.ip);
+    const r = await replaceFile(ctx, req.person!, id, up, "panel", req.ip);
     up.done();
     return r;
   });
@@ -128,6 +129,41 @@ export async function videoRoutes(app: FastifyInstance, ctx: Ctx) {
     const id = Number((req.params as any).id);
     editText(ctx, req.person!, id, platformOf((req.params as any).platform), req.body ?? {}, req.ip);
     return videoView(ctx, req.person!, id);
+  });
+
+  // ---------- Одобрение (тикет 29)
+  app.get("/api/approval/queue", { preHandler: requireAuth }, async (req) => {
+    if (req.person!.role !== "admin") throw new UserError("Только для Админа", "forbidden", 403);
+    return approvalQueue(ctx);
+  });
+  const idOf = (req: any) => Number(req.params.id);
+  app.post("/api/videos/:id/approval/proposal", { preHandler: requireAuth }, async (req) => {
+    saveProposal(ctx, req.person!, idOf(req), req.body ?? {}, req.ip);
+    return videoView(ctx, req.person!, idOf(req));
+  });
+  app.post("/api/videos/:id/approve", { preHandler: requireAuth }, async (req) => {
+    await approve(ctx, req.person!, idOf(req), req.body ?? {}, req.ip);
+    return videoView(ctx, req.person!, idOf(req));
+  });
+  app.post("/api/videos/:id/rework", { preHandler: requireAuth }, async (req) => {
+    await sendToRework(ctx, req.person!, idOf(req), (req.body as any)?.comment, req.ip);
+    return videoView(ctx, req.person!, idOf(req));
+  });
+  app.post("/api/videos/:id/reject", { preHandler: requireAuth }, async (req) => {
+    await reject(ctx, req.person!, idOf(req), (req.body as any)?.comment, req.ip);
+    return videoView(ctx, req.person!, idOf(req));
+  });
+  app.post("/api/videos/:id/withdraw", { preHandler: requireAuth }, async (req) => {
+    withdraw(ctx, req.person!, idOf(req), req.ip);
+    return videoView(ctx, req.person!, idOf(req));
+  });
+  app.post("/api/videos/:id/resubmit", { preHandler: requireAuth }, async (req) => {
+    await resubmit(ctx, req.person!, idOf(req), req.ip);
+    return videoView(ctx, req.person!, idOf(req));
+  });
+  app.post("/api/videos/:id/texts/by-file", { preHandler: requireAuth }, async (req) => {
+    rewriteByFile(ctx, req.person!, idOf(req), req.ip);
+    return videoView(ctx, req.person!, idOf(req));
   });
 
   app.post("/api/videos/:id/delete", { preHandler: requireAuth }, async (req) => {

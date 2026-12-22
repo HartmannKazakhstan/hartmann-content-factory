@@ -21,6 +21,7 @@ import {
   type PersonRow,
 } from "../services/people.ts";
 import { checkSetupCode, finishSetupIfDone } from "../services/setup.ts";
+import { queueSize } from "../services/approval.ts";
 import { SESSION_COOKIE, CHALLENGE_COOKIE, clearCookie, meta, requireAuth, setCookie, str } from "./http.ts";
 
 export function personView(p: PersonRow) {
@@ -141,7 +142,7 @@ export function authRoutes(app: FastifyInstance, ctx: Ctx) {
     const unread = ctx.db
       .prepare("SELECT COUNT(*) AS n FROM notifications WHERE person_id = ? AND read_at IS NULL")
       .get(req.person.id) as { n: number };
-    return { person: personView(req.person), unreadNotifications: unread.n };
+    return { person: personView(req.person), unreadNotifications: unread.n, approvalQueue: req.person.role === "admin" ? queueSize(ctx) : 0 };
   });
 
   // ---- «Мои входы»

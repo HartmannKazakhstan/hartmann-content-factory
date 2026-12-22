@@ -29,6 +29,7 @@ import { iso, type Ctx } from "./context.ts";
 import { UserError, activePeople, actorOf, getPerson, type PersonRow } from "./people.ts";
 import { getSection } from "./settings.ts";
 import { enqueueTexts, textsView } from "./texts.ts";
+import { approvalView, resubmittedWithFile } from "./approval.ts";
 
 export type VideoRow = {
   id: number;
@@ -169,7 +170,7 @@ export function createVideo(
 }
 
 /** Заменить файл (тикет 09, п. 4): новая версия, прежние — в истории. С Доработки Видео снова ждёт Одобрения. */
-export function replaceFile(ctx: Ctx, actor: PersonRow, videoId: number, f: NewFile, source: "bot" | "panel", ip?: string): { version: number } {
+export async function replaceFile(ctx: Ctx, actor: PersonRow, videoId: number, f: NewFile, source: "bot" | "panel", ip?: string): Promise<{ version: number; resubmitted: boolean }> {
   const v = visibleVideo(ctx, actor, videoId);
   if (!canReplaceFile(personOf(actor), { authorId: v.author_id, status: v.status })) {
     throw new UserError("Заменить файл уже нельзя: Видео одобрено или закрыто");
@@ -188,7 +189,9 @@ export function replaceFile(ctx: Ctx, actor: PersonRow, videoId: number, f: NewF
     throw e;
   }
   audit(ctx, actorOf(actor, ip), "video_file_replaced", `Видео №${v.id} «${v.title}»: файл заменён, версия ${version} (${f.name}, ${fmtSize(f.size)})`);
-  return { version };
+  const resubmitted = v.status === "rework";
+  if (resubmitted) await resubmittedWithFile(ctx, actor.id, v.id, version);
+  return { version, resubmitted };
 }
 
 /** Закончить выбор Площадок и времени: Черновик → «Готовятся тексты». */
@@ -368,6 +371,7 @@ export function videoView(ctx: Ctx, viewer: PersonRow, id: number) {
       createdAt: f.created_at,
     })),
     texts: textsView(ctx, viewer, v),
+    approval: approvalView(ctx, viewer, v),
     can: {
       replace: canReplaceFile(me, ref),
       finishChoice: canFinishChoice(me, ref),

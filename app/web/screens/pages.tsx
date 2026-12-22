@@ -43,7 +43,6 @@ export function ServerStatus() {
 }
 
 const SOON: Record<string, [string, string]> = {
-  "/approval": ["Одобрение", "Часть 5 «Одобрение и Режим»"],
   "/calendar": ["Календарь выхода", "Часть 7 «Слоты и Календарь»"],
   "/reports": ["Отчёты", "этап «аналитика»"],
   "/ideas": ["Подборки", "этап «идеи»"],

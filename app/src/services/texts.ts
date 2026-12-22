@@ -27,6 +27,7 @@ import { iso, type Ctx } from "./context.ts";
 import { UserError, actorOf, getPerson, notifyAdmins, type PersonRow } from "./people.ts";
 import { getSection } from "./settings.ts";
 import { currentFile, getVideo, notifyPerson, personOf, visibleVideo, type VideoRow } from "./videos.ts";
+import { announceWaiting } from "./approval.ts";
 
 type TextRow = {
   video_id: number;
@@ -215,6 +216,7 @@ async function jobFailed(ctx: Ctx, job: JobRow, error: string): Promise<void> {
 }
 
 async function textsReady(ctx: Ctx, v: VideoRow): Promise<void> {
+  if (v.status === "awaiting_approval") await announceWaiting(ctx, v);
   const author = getPerson(ctx, v.author_id);
   if (!author || author.role === "admin") return; // Админ видит свои тексты в панели
   const next = v.status === "approved" ? `выход ${timeLabel(v.time_kind, v.time_at)}` : "ждёт Одобрения Админа";

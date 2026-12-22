@@ -1,7 +1,7 @@
 ---
 type: task
 status: open
-assignee:
+assignee: claude-session-29
 blocked_by: [28]
 ---
 # Часть 5 «Одобрение и Режим публикации»

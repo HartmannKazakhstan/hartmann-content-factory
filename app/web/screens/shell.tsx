@@ -6,7 +6,7 @@ import { Link, api, type Person } from "../lib.tsx";
 export type Item = { to: string; title: string; icon: ReactNode; badge?: number };
 
 /** Меню по роли (тикет 11): Админ видит всё, Оператор — свои Видео, Календарь, Уведомления, Мои входы. */
-export function menuFor(p: Person, unread: number): { side: Item[]; tabs: Item[]; more: Item[] } {
+export function menuFor(p: Person, unread: number, queue = 0): { side: Item[]; tabs: Item[]; more: Item[] } {
   const bell: Item = { to: "/notifications", title: "Уведомления", icon: icons.bell, badge: unread || undefined };
   const sessions: Item = { to: "/sessions", title: "Мои входы", icon: icons.devices };
   if (p.role === "operator") {
@@ -19,7 +19,7 @@ export function menuFor(p: Person, unread: number): { side: Item[]; tabs: Item[]
     return { side, tabs: side, more: [] };
   }
   const videos: Item = { to: "/", title: "Видео", icon: icons.videos };
-  const approval: Item = { to: "/approval", title: "Одобрение", icon: icons.approval };
+  const approval: Item = { to: "/approval", title: "Одобрение", icon: icons.approval, badge: queue || undefined };
   const calendar: Item = { to: "/calendar", title: "Календарь", icon: icons.calendar };
   const reports: Item = { to: "/reports", title: "Отчёты", icon: icons.reports };
   const rest: Item[] = [
@@ -35,8 +35,8 @@ export function menuFor(p: Person, unread: number): { side: Item[]; tabs: Item[]
 
 const isOn = (path: string, to: string) => (to === "/" ? path === "/" : path.startsWith(to));
 
-export function Shell({ me, unread, path, go, children }: { me: Person; unread: number; path: string; go: (to: string) => void; children: ReactNode }) {
-  const { side, tabs, more } = menuFor(me, unread);
+export function Shell({ me, unread, queue = 0, path, go, children }: { me: Person; unread: number; queue?: number; path: string; go: (to: string) => void; children: ReactNode }) {
+  const { side, tabs, more } = menuFor(me, unread, queue);
   const [sheet, setSheet] = useState(false);
   const logout = async () => {
     await api("/auth/logout", {}).catch(() => {});

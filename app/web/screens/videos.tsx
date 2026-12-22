@@ -191,10 +191,21 @@ export type VideoFull = Card & {
   enabledPlatforms: Platform[];
   files: FileV[];
   texts: Texts;
+  approval: Approval;
   can: { replace: boolean; finishChoice: boolean; deleteDraft: boolean };
 };
 
-type TextItem = {
+export type Decision = { kind: string; label: string; comment: string; by: string; fileVersion: number | null; at: string };
+export type Approval = {
+  approvedAt: string | null;
+  exits: Partial<Record<Platform, string>>;
+  reworkComment: string | null;
+  decisions: Decision[];
+  newFile: boolean;
+  can: { decide: boolean; withdraw: boolean; resubmit: boolean; rewriteByFile: boolean };
+};
+
+export type TextItem = {
   platform: Platform;
   language: "ru" | "kz" | "both";
   languageLabel: string;
@@ -209,7 +220,7 @@ type TextItem = {
   working: boolean;
   error: string | null;
 };
-type Texts = {
+export type Texts = {
   transcript: string | null;
   transcriptLangs: string[];
   textsError: string | null;
@@ -282,7 +293,10 @@ export function VideoScreen({ id, go }: { id: number; go: (to: string) => void }
           ? <><button className="btn" onClick={() => setConfirmDel(false)}>Отмена</button><button className="btn r" onClick={del}>Да, удалить Черновик</button></>
           : <button className="btn r" onClick={() => setConfirmDel(true)}>Удалить Черновик</button>)}
         {v.can.replace && <Link to={`/videos/${v.id}/replace`} go={go} className="btn"><svg viewBox="0 0 24 24"><path d="M4 16v4h16v-4M12 4v12M7 9l5-5 5 5" /></svg>Заменить файл</Link>}
+        {v.approval.can.decide && <Link to={`/approval/${v.id}`} go={go} className="btn p"><svg viewBox="0 0 24 24"><path d="M5 12l5 5L20 7" /></svg>Решить</Link>}
       </header>
+
+      <ApprovalActions v={v} busy={busy} setBusy={setBusy} onDone={(m) => { show(m); reload(); }} />
 
       <section className="card vtop">
         <div className="video">
@@ -304,6 +318,9 @@ export function VideoScreen({ id, go }: { id: number; go: (to: string) => void }
             <div className="fact"><small>Файл</small><div className="ln"><b>версия {file?.version ?? "—"}</b><span className="num dim">{file ? fmtSize(file.size) : ""}</span></div></div>
           </div>
           <div className="note"><small>Комментарий {v.authorRole === "admin" ? "Админа" : "Оператора"}</small>{v.comment || <span className="dim">без комментария</span>}</div>
+          {v.approval.reworkComment && (
+            <div className="note rw"><small>{v.status === "rework" ? "На Доработке · что поправить" : "Было на Доработке"}</small>{v.approval.reworkComment}</div>
+          )}
           {langOpen && (
             <div className="langpick">
               <div className="sub">Язык текстов для этого Видео — все тексты перепишет ИИ:</div>
@@ -347,6 +364,8 @@ export function VideoScreen({ id, go }: { id: number; go: (to: string) => void }
       {v.status !== "draft" && (
         <TextsBlock v={v} busy={busy} error={actErr} act={act} />
       )}
+
+      {v.approval.decisions.length > 0 && <DecisionsCard items={v.approval.decisions} />}
 
       <section className="card">
         <div className="lbl"><i />История файла · {v.files.length} {v.files.length === 1 ? "версия" : "версии"}</div>
@@ -507,6 +526,65 @@ function FinishChoice({ v, onDone }: { v: VideoFull; onDone: () => void }) {
       <ChoiceForm value={c} onChange={setC} enabled={v.enabledPlatforms} size={size} maxMb={PLATFORM_MAX_MB} />
       <ErrorMsg error={err} />
       <div><button className="btn p" disabled={busy} onClick={save}>Готово</button></div>
+    </section>
+  );
+}
+
+// ---------- Одобрение в карточке (тикет 29): отозвать, снова на Одобрение, тексты по новому файлу, история решений
+
+function ApprovalActions({ v, busy, setBusy, onDone }: { v: VideoFull; busy: string | null; setBusy: (b: string | null) => void; onDone: (msg: string) => void }) {
+  const a = v.approval;
+  const [confirm, setConfirm] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const run = async (key: string, path: string, msg: string) => {
+    setBusy(key);
+    setErr(null);
+    try {
+      await api(`/videos/${v.id}${path}`, {});
+      setConfirm(false);
+      onDone(msg);
+    } catch (e) {
+      setErr((e as ApiError).message);
+    } finally {
+      setBusy(null);
+    }
+  };
+  const showFile = a.newFile && a.can.rewriteByFile;
+  if (!a.can.withdraw && !a.can.resubmit && !showFile) return null;
+  return (
+    <section className="card ap-acts">
+      {v.status === "rework" && a.can.resubmit && (
+        <div className="sub">Поправьте тексты ниже или пришлите новый файл ответом на сообщение бота о Доработке — с новым файлом Видео само вернётся на Одобрение.</div>
+      )}
+      {v.status === "awaiting_approval" && a.can.withdraw && (
+        <div className="sub">Видео ждёт Одобрения Админа. До решения можно поправить тексты, заменить файл или отозвать Видео.</div>
+      )}
+      {showFile && <div className="sub">Файл заменён после того, как ИИ написал тексты. Переписать их по новому файлу?</div>}
+      <ErrorMsg error={err} />
+      <div className="acts">
+        {showFile && <button className="btn ai" disabled={!!busy || v.texts.working} onClick={() => run("byfile", "/texts/by-file", "ИИ переписывает тексты по новому файлу")}>{icon.redo}Переписать тексты по новому файлу</button>}
+        {a.can.resubmit && <button className="btn p" disabled={!!busy} onClick={() => run("resubmit", "/resubmit", "Видео снова ждёт Одобрения")}>Снова на Одобрение</button>}
+        {a.can.withdraw && (confirm
+          ? <><button className="btn" onClick={() => setConfirm(false)}>Отмена</button><button className="btn r" disabled={!!busy} onClick={() => run("withdraw", "/withdraw", "Видео отозвано")}>Да, отозвать</button></>
+          : <button className="btn r" onClick={() => setConfirm(true)}>Отозвать Видео</button>)}
+      </div>
+    </section>
+  );
+}
+
+export function DecisionsCard({ items }: { items: Decision[] }) {
+  return (
+    <section className="card">
+      <div className="lbl"><i className="o" />Решения</div>
+      <div className="ap-hist">
+        {items.map((d, i) => (
+          <div key={i} className={`ap-h ${d.kind}`}>
+            <b>{d.label}</b>
+            <span className="dim">{d.by} · {fmtTime(d.at)}{d.fileVersion ? ` · файл v${d.fileVersion}` : ""}</span>
+            {d.comment && <div className="c">{d.comment}</div>}
+          </div>
+        ))}
+      </div>
     </section>
   );
 }
