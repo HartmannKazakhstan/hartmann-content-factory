@@ -21,6 +21,9 @@ type Card = {
   source: "bot" | "panel";
   createdAt: string;
   statusAt: string;
+  /** Статусы Публикаций (тикет 30): точки на доске. */
+  pubs?: Partial<Record<Platform, string>>;
+  pubError?: boolean;
 };
 type Board = {
   columns: { id: string; title: string; items: Card[] }[];
@@ -36,10 +39,19 @@ export function statusTone(status: string): string {
   return "pl";
 }
 
-function Dots({ platforms }: { platforms: Platform[] }) {
+const PUB_DOT: Record<string, [string, string]> = {
+  published: ["ok", "вышла"], error: ["er", "ошибка"], waiting_connection: ["er", "ждёт подключения"], publishing: ["go", "публикуется"],
+  scheduled: ["wt", "запланирована"], cancelled: ["", "отменена"],
+};
+
+function Dots({ platforms, pubs }: { platforms: Platform[]; pubs?: Partial<Record<Platform, string>> }) {
   return (
     <div className="dots" aria-label={`Площадки: ${platforms.map((p) => PLATFORM_NAMES[p]).join(", ") || "не выбраны"}`}>
-      {PLATFORMS.map((p) => <span key={p} className={platforms.includes(p) ? "wt" : ""} title={`${PLATFORM_NAMES[p]}: ${platforms.includes(p) ? "выбрана" : "—"}`} />)}
+      {PLATFORMS.map((p) => {
+        const s = pubs?.[p];
+        const [cls, label] = s ? PUB_DOT[s] ?? ["wt", s] : platforms.includes(p) ? ["wt", "выбрана"] : ["", "—"];
+        return <span key={p} className={cls} title={`${PLATFORM_NAMES[p]}: ${label}`} />;
+      })}
     </div>
   );
 }
@@ -50,7 +62,7 @@ const FILTERS: [string, string, (c: Card) => boolean, keyof Board["counts"]][] =
   ["all", "Все", () => true, "all"],
   ["waiting", "Ждут", (c) => c.column === "waiting" || c.column === "rework", "waiting"],
   ["live", "Выходят", (c) => c.column === "live", "live"],
-  ["errors", "Ошибки", (c) => c.status === "texts_error", "errors"],
+  ["errors", "Ошибки", (c) => c.status === "texts_error" || !!c.pubError, "errors"],
 ];
 
 export function Home({ me, go, extra }: { me: Person; go: (to: string) => void; extra?: ReactNode }) {
@@ -78,7 +90,7 @@ export function Home({ me, go, extra }: { me: Person; go: (to: string) => void; 
                   <div className="tt">{v.title}</div>
                   <div className="mt">{v.author} · {v.when}</div>
                   {c.id === "drafts" || c.id === "done" ? <span className={`pill ${statusTone(v.status)}`}>{v.statusLabel}</span> : null}
-                  <Dots platforms={v.platforms} />
+                  <Dots platforms={v.platforms} pubs={v.pubs} />
                 </a>
               ))}
             </div>
@@ -192,7 +204,28 @@ export type VideoFull = Card & {
   files: FileV[];
   texts: Texts;
   approval: Approval;
+  publications: Partial<Record<Platform, Pub>>;
   can: { replace: boolean; finishChoice: boolean; deleteDraft: boolean };
+};
+
+/** Публикация на Площадке (тикет 30). */
+export type Pub = {
+  id: number;
+  status: "scheduled" | "publishing" | "published" | "error" | "waiting_connection" | "cancelled";
+  statusLabel: string;
+  scheduledAt: string;
+  nextAttemptAt: string | null;
+  attempts: number;
+  url: string | null;
+  publishedAt: string | null;
+  error: string | null;
+  textUpdatedAt: string | null;
+  method: string;
+  connection: string;
+  editAfter: boolean;
+  updateLabel: string | null;
+  noEditNote: string | null;
+  can: { retry: boolean; cancel: boolean; updateText: boolean; connect: boolean };
 };
 
 export type Decision = { kind: string; label: string; comment: string; by: string; fileVersion: number | null; at: string };
@@ -248,8 +281,9 @@ export function VideoScreen({ id, go }: { id: number; go: (to: string) => void }
   const [langOpen, setLangOpen] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [actErr, setActErr] = useState<string | null>(null);
-  // Пока ИИ пишет тексты — обновляем карточку раз в 3 секунды.
-  const working = v?.texts.working ?? false;
+  // Пока ИИ пишет тексты или Публикация выходит — обновляем карточку раз в 3 секунды.
+  const working = (v?.texts.working ?? false) || Object.values(v?.publications ?? {}).some((p) => p.status === "publishing"
+    || (p.status === "scheduled" && new Date(p.scheduledAt).getTime() < Date.now() + 60_000));
   useEffect(() => {
     if (!working) return;
     const timer = setInterval(reload, 3000);
@@ -362,7 +396,21 @@ export function VideoScreen({ id, go }: { id: number; go: (to: string) => void }
       )}
 
       {v.status !== "draft" && (
-        <TextsBlock v={v} busy={busy} error={actErr} act={act} />
+        <TextsBlock v={v} busy={busy} error={actErr} act={act} pubAct={async (id, what, body, done) => {
+          setBusy(`pub-${id}-${what}`);
+          setActErr(null);
+          try {
+            await api(`/publications/${id}/${what}`, body);
+            if (done) show(done);
+            reload();
+            return true;
+          } catch (e) {
+            setActErr((e as ApiError).message);
+            return false;
+          } finally {
+            setBusy(null);
+          }
+        }} go={go} />
       )}
 
       {v.approval.decisions.length > 0 && <DecisionsCard items={v.approval.decisions} />}
@@ -405,12 +453,17 @@ type Act = (key: string, path: string, body: unknown, done?: string) => Promise<
 
 const LANG_NAME: Record<string, string> = { ru: "русский", kk: "казахский", kz: "казахский", en: "английский" };
 
-function TextsBlock({ v, busy, error, act }: { v: VideoFull; busy: string | null; error: string | null; act: Act }) {
+type PubAct = (id: number, what: "retry" | "cancel" | "text", body: unknown, done?: string) => Promise<boolean>;
+
+const plural = (n: number) => (n === 1 ? "Площадка" : n >= 2 && n <= 4 ? "Площадки" : "Площадок");
+
+function TextsBlock({ v, busy, error, act, pubAct, go }: { v: VideoFull; busy: string | null; error: string | null; act: Act; pubAct: PubAct; go: (to: string) => void }) {
   const t = v.texts;
   const heard = t.transcriptLangs.map((l) => LANG_NAME[l] ?? l).join(", ");
+  const hasPubs = Object.keys(v.publications).length > 0;
   return (
     <>
-      <div className="lbl"><i />Тексты публикации · {t.items.length} {t.items.length === 1 ? "Площадка" : "Площадки"}</div>
+      <div className="lbl"><i />{hasPubs ? "Публикации" : "Тексты публикации"} · {t.items.length} {plural(t.items.length)}</div>
       {v.status === "texts_pending" && (
         <section className="card working">
           <span className="spin" aria-hidden />
@@ -432,7 +485,7 @@ function TextsBlock({ v, busy, error, act }: { v: VideoFull; busy: string | null
       {t.rewriteError && <div className="msg err">Не удалось переписать тексты: {t.rewriteError}</div>}
       {t.items.some((i) => i.body) && (
         <section className="pubs">
-          {t.items.map((i) => <TextCard key={i.platform} v={v} item={i} busy={busy} act={act} />)}
+          {t.items.map((i) => <TextCard key={i.platform} v={v} item={i} busy={busy} act={act} pub={v.publications[i.platform]} pubAct={pubAct} go={go} />)}
         </section>
       )}
       {t.transcript !== null && (
@@ -445,29 +498,53 @@ function TextsBlock({ v, busy, error, act }: { v: VideoFull; busy: string | null
   );
 }
 
-function TextCard({ v, item: i, busy, act }: { v: VideoFull; item: TextItem; busy: string | null; act: Act }) {
+const PUB_TONE: Record<Pub["status"], string> = { scheduled: "pl", publishing: "go", published: "ok", error: "er", waiting_connection: "wt", cancelled: "" };
+
+/** Строка под названием Площадки: когда вышла, когда выйдет, какая попытка. */
+function pubWhen(p: Pub): string {
+  if (p.status === "published") return `вышла ${fmtTime(p.publishedAt!)}${p.textUpdatedAt ? ` · текст обновлён ${fmtTime(p.textUpdatedAt)}` : ""}`;
+  if (p.status === "scheduled") return new Date(p.scheduledAt).getTime() <= Date.now() + 30_000 ? "выходит сейчас" : `выход ${fmtTime(p.scheduledAt)}`;
+  if (p.status === "publishing") return p.attempts ? `повтор ${p.attempts} из 3 · ${p.nextAttemptAt ? fmtTime(p.nextAttemptAt) : "сейчас"}` : p.method === "buffer" ? "загрузка через Buffer" : "загрузка на Площадку";
+  if (p.status === "error") return `попыток: ${p.attempts}`;
+  if (p.status === "waiting_connection") return p.error ?? "Площадка не подключена";
+  return "отменена";
+}
+
+function TextCard({ v, item: i, busy, act, pub, pubAct, go }: { v: VideoFull; item: TextItem; busy: string | null; act: Act; pub?: Pub; pubAct: PubAct; go: (to: string) => void }) {
   const [edit, setEdit] = useState<{ title: string; body: string; signature: string; hashtags: string } | null>(null);
-  const can = v.texts.can.edit;
+  const [confirmCancel, setConfirmCancel] = useState(false);
+  const out = pub?.status === "published" || pub?.status === "publishing";
+  const can = v.texts.can.edit && !out && pub?.status !== "cancelled";
+  const canUpdate = !!pub?.can.updateText;
   const max = MAX_CHARS[i.platform];
   const draftTags = edit ? edit.hashtags.split(/[\s,;]+/).filter(Boolean).map((w) => (w.startsWith("#") ? w : `#${w}`)) : [];
   const len = edit ? composePost({ body: edit.body.trim(), signature: edit.signature.trim(), hashtags: draftTags }).length : i.full.length;
   const who = i.editedBy ? `поправил(а) ${i.editedBy}` : i.model ? `ИИ · ${i.model}` : "";
   const save = async () => {
     if (!edit) return;
-    if (await act(`save-${i.platform}`, `/${i.platform}`, edit, `${PLATFORM_NAMES[i.platform]}: текст сохранён`)) setEdit(null);
+    const ok = pub?.status === "published"
+      ? await pubAct(pub.id, "text", edit, `${PLATFORM_NAMES[i.platform]}: текст обновлён на Площадке`)
+      : await act(`save-${i.platform}`, `/${i.platform}`, edit, `${PLATFORM_NAMES[i.platform]}: текст сохранён`);
+    if (ok) setEdit(null);
   };
   return (
-    <div className="pub">
+    <div className={`pub ${pub?.status === "error" ? "err" : ""}`}>
       <div className="ph">
         <span className="ico">{PLATFORM_ABBR[i.platform]}</span>
         <div style={{ minWidth: 0 }}>
           <b>{PLATFORM_NAMES[i.platform]}</b>
-          <div className="when">{i.languageLabel}{who ? ` · ${who}` : ""}</div>
+          <div className="when num">{pub ? pubWhen(pub) : `${i.languageLabel}${who ? ` · ${who}` : ""}`}</div>
         </div>
-        {i.working
-          ? <span className="pill go" style={{ marginLeft: "auto" }}>ИИ пишет…</span>
-          : <span className={`pill num ${len > max ? "er" : ""}`} style={{ marginLeft: "auto" }} title="Символов в посте / лимит Площадки">{len} / {max}</span>}
+        {pub && !i.working
+          ? <span className={`pill ${PUB_TONE[pub.status]}`} style={{ marginLeft: "auto" }}>{pub.statusLabel}</span>
+          : i.working
+            ? <span className="pill go" style={{ marginLeft: "auto" }}>ИИ пишет…</span>
+            : <span className={`pill num ${len > max ? "er" : ""}`} style={{ marginLeft: "auto" }} title="Символов в посте / лимит Площадки">{len} / {max}</span>}
+        {pub?.url && <a className="open" href={pub.url} target="_blank" rel="noopener noreferrer">Открыть<svg viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6" /></svg></a>}
       </div>
+      {pub?.status === "publishing" && <div className="pbar" aria-hidden><div /></div>}
+      {pub?.status === "error" && <div className="errbox"><small>Что случилось</small>{pub.error}. Сервис повторил 3 раза за 30 минут.</div>}
+      {pub?.status === "publishing" && pub.attempts > 0 && pub.error && <div className="errbox"><small>Попытка {pub.attempts} не удалась · повтор через 10 мин</small>{pub.error}</div>}
       {i.error && <div className="errbox"><small>Не удалось переписать</small>{i.error}</div>}
       {edit ? (
         <div className="stack" style={{ gap: 10 }}>
@@ -478,7 +555,7 @@ function TextCard({ v, item: i, busy, act }: { v: VideoFull; item: TextItem; bus
           <label className="fld"><span>Подпись</span><input type="text" value={edit.signature} onChange={(e) => setEdit({ ...edit, signature: e.target.value })} /></label>
           <label className="fld"><span>Хештеги</span><input type="text" value={edit.hashtags} placeholder="#диагностика #автосервис" onChange={(e) => setEdit({ ...edit, hashtags: e.target.value })} /></label>
           <div className="acts">
-            <button className="btn sm p" disabled={!!busy} onClick={save}>Сохранить</button>
+            <button className="btn sm p" disabled={!!busy} onClick={save}>{pub?.status === "published" ? pub.updateLabel ?? "Обновить" : "Сохранить"}</button>
             <button className="btn sm" onClick={() => setEdit(null)}>Отмена</button>
           </div>
         </div>
@@ -492,10 +569,18 @@ function TextCard({ v, item: i, busy, act }: { v: VideoFull; item: TextItem; bus
       ) : (
         <div className="sub">Текст появится, когда ИИ закончит.</div>
       )}
-      {can && !edit && i.body && (
+      {pub?.status === "published" && pub.noEditNote && <div className="warn">{icon.warn}{pub.noEditNote}</div>}
+      {pub?.status === "waiting_connection" && <div className="warn">{icon.warn}Публикация выйдет сама сразу после подключения Площадки.</div>}
+      {!edit && i.body && (can || canUpdate || pub?.can.cancel || pub?.can.retry || pub?.can.connect) && (
         <div className="acts">
-          <button className="btn sm" disabled={i.working} onClick={() => setEdit({ title: i.title, body: i.body, signature: i.signature, hashtags: i.hashtags.join(" ") })}>{icon.edit}Править тексты</button>
-          <button className="btn sm ai" disabled={i.working || !!busy} onClick={() => act(`rw-${i.platform}`, `/${i.platform}/rewrite`, {}, `${PLATFORM_NAMES[i.platform]}: ИИ пишет другой вариант`)}>{icon.redo}Переписать ИИ</button>
+          {(can || canUpdate) && <button className="btn sm" disabled={i.working} onClick={() => setEdit({ title: i.title, body: i.body, signature: i.signature, hashtags: i.hashtags.join(" ") })}>{icon.edit}Править тексты</button>}
+          {can && <button className="btn sm ai" disabled={i.working || !!busy} onClick={() => act(`rw-${i.platform}`, `/${i.platform}/rewrite`, {}, `${PLATFORM_NAMES[i.platform]}: ИИ пишет другой вариант`)}>{icon.redo}Переписать ИИ</button>}
+          {pub?.can.cancel && (confirmCancel
+            ? <><button className="btn sm" onClick={() => setConfirmCancel(false)}>Нет</button><button className="btn sm r" disabled={!!busy} onClick={async () => { if (await pubAct(pub.id, "cancel", {}, `${PLATFORM_NAMES[i.platform]}: Публикация отменена`)) setConfirmCancel(false); }}>Да, отменить</button></>
+            : <button className="btn sm r" onClick={() => setConfirmCancel(true)}>Отменить</button>)}
+          <span className="sp" />
+          {pub?.can.retry && <button className="btn sm p" disabled={!!busy} onClick={() => pubAct(pub.id, "retry", {}, `${PLATFORM_NAMES[i.platform]}: повторяем`)}>{icon.redo}Повторить</button>}
+          {pub?.can.connect && <button className="btn sm p" onClick={() => go(`/settings/platforms?p=${encodeURIComponent(PLATFORM_NAMES[i.platform])}`)}>Подключить {PLATFORM_NAMES[i.platform]}</button>}
         </div>
       )}
     </div>

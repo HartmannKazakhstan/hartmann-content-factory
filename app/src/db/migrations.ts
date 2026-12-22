@@ -269,4 +269,59 @@ export const migrations: Migration[] = [
       CREATE INDEX video_decisions_video ON video_decisions (video_id, id);
     `,
   },
+  {
+    id: 8,
+    name: "Площадки и Публикации (тикет 30)",
+    sql: `
+      -- Подключение Площадки: чей аккаунт, до какого срока доступ. Токены — только в .env (их пишет сервис).
+      -- ID Площадок — всегда строки (у Meta они больше 2^53).
+      CREATE TABLE platform_connections (
+        platform        TEXT PRIMARY KEY,
+        status          TEXT NOT NULL CHECK (status IN ('connected', 'expired', 'disconnected')),
+        account         TEXT NOT NULL DEFAULT '',      -- как показать: @hartmann.kz, название канала
+        account_id      TEXT NOT NULL DEFAULT '',      -- id канала / Страницы / Instagram / чата / канала Buffer
+        extra           TEXT NOT NULL DEFAULT '{}',    -- JSON без секретов (например, id Страницы для Instagram)
+        expires_at      TEXT,                          -- срок доступа; NULL — бессрочный
+        renewed_at      TEXT,
+        warned_for      TEXT,                          -- для какого expires_at уже предупредили «истекает»
+        connected_at    TEXT,
+        connected_by    TEXT NOT NULL DEFAULT '',
+        problem         TEXT,                          -- почему истёк / что не так
+        updated_at      TEXT NOT NULL
+      );
+
+      -- Вход в аккаунт Площадки (OAuth): одноразовый state, 15 мин, только тот же Админ.
+      CREATE TABLE oauth_states (
+        state_hash  TEXT PRIMARY KEY,
+        provider    TEXT NOT NULL,
+        person_id   INTEGER NOT NULL REFERENCES people (id),
+        created_at  TEXT NOT NULL,
+        expires_at  TEXT NOT NULL,
+        used_at     TEXT
+      );
+
+      -- Публикация: Видео на одной Площадке. Статусы — src/domain/publication.ts.
+      CREATE TABLE publications (
+        id               INTEGER PRIMARY KEY,
+        video_id         INTEGER NOT NULL REFERENCES videos (id) ON DELETE CASCADE,
+        platform         TEXT NOT NULL,
+        status           TEXT NOT NULL,
+        scheduled_at     TEXT NOT NULL,                -- время выхода (Слот, точное или «сейчас»)
+        next_attempt_at  TEXT,                         -- когда работнику браться (повтор, проверка)
+        attempts         INTEGER NOT NULL DEFAULT 0,   -- неудачные попытки подряд
+        started_at       TEXT,                         -- работник взял (защита от двойной загрузки)
+        external_id      TEXT,                         -- id поста на Площадке
+        url              TEXT,
+        published_at     TEXT,
+        error            TEXT,
+        file_version     INTEGER,
+        text_updated_at  TEXT,                         -- текст вышедшей Публикации обновлён на Площадке
+        cancelled_by     INTEGER REFERENCES people (id),
+        created_at       TEXT NOT NULL,
+        updated_at       TEXT NOT NULL,
+        UNIQUE (video_id, platform)
+      );
+      CREATE INDEX publications_due ON publications (status, next_attempt_at);
+    `,
+  },
 ];

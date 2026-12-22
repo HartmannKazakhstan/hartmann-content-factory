@@ -30,6 +30,7 @@ import { UserError, activePeople, actorOf, getPerson, type PersonRow } from "./p
 import { getSection } from "./settings.ts";
 import { enqueueTexts, textsView } from "./texts.ts";
 import { approvalView, resubmittedWithFile } from "./approval.ts";
+import { anyPublished, publicationsView } from "./publications.ts";
 
 export type VideoRow = {
   id: number;
@@ -172,7 +173,7 @@ export function createVideo(
 /** Заменить файл (тикет 09, п. 4): новая версия, прежние — в истории. С Доработки Видео снова ждёт Одобрения. */
 export async function replaceFile(ctx: Ctx, actor: PersonRow, videoId: number, f: NewFile, source: "bot" | "panel", ip?: string): Promise<{ version: number; resubmitted: boolean }> {
   const v = visibleVideo(ctx, actor, videoId);
-  if (!canReplaceFile(personOf(actor), { authorId: v.author_id, status: v.status })) {
+  if (!canReplaceFile(personOf(actor), { authorId: v.author_id, status: v.status }, anyPublished(ctx, v.id))) {
     throw new UserError("Заменить файл уже нельзя: Видео одобрено или закрыто");
   }
   const now = iso(ctx.now());
@@ -281,6 +282,18 @@ function card(v: VideoRow, who: Map<number, string>): VideoCard {
   };
 }
 
+/** Статусы Публикаций для точек на доске и фильтра «Ошибки» (тикет 30). */
+function withPubs(ctx: Ctx, items: VideoCard[]): (VideoCard & { pubs: Partial<Record<Platform, string>>; pubError: boolean })[] {
+  if (!items.length) return [];
+  const rows = ctx.db.prepare(`SELECT video_id, platform, status FROM publications WHERE video_id IN (${items.map(() => "?").join(",")})`)
+    .all(...items.map((i) => i.id)) as { video_id: number; platform: Platform; status: string }[];
+  return items.map((i) => {
+    const pubs: Partial<Record<Platform, string>> = {};
+    for (const r of rows) if (r.video_id === i.id) pubs[r.platform] = r.status;
+    return { ...i, pubs, pubError: Object.values(pubs).some((s) => s === "error" || s === "waiting_connection") };
+  });
+}
+
 /** Доска по статусам. Оператор видит только свои Видео; в «Готово» — последние 7 дней. */
 export function board(ctx: Ctx, viewer: PersonRow) {
   const own = viewer.role !== "admin";
@@ -289,14 +302,14 @@ export function board(ctx: Ctx, viewer: PersonRow) {
     .all(...(own ? [viewer.id] : [])) as VideoRow[];
   const now = ctx.now();
   const who = names(ctx);
-  const items = rows.filter((v) => onBoard(v.status, new Date(v.status_at), now)).map((v) => card(v, who));
+  const items = withPubs(ctx, rows.filter((v) => onBoard(v.status, new Date(v.status_at), now)).map((v) => card(v, who)));
   return {
     columns: BOARD_COLUMNS.map((c) => ({ ...c, items: items.filter((i) => i.column === c.id) })),
     counts: {
       all: items.length,
       waiting: items.filter((i) => i.column === "waiting" || i.column === "rework").length,
       live: items.filter((i) => i.column === "live").length,
-      errors: items.filter((i) => i.status === "texts_error").length,
+      errors: items.filter((i) => i.status === "texts_error" || i.pubError).length,
     },
   };
 }
@@ -372,8 +385,9 @@ export function videoView(ctx: Ctx, viewer: PersonRow, id: number) {
     })),
     texts: textsView(ctx, viewer, v),
     approval: approvalView(ctx, viewer, v),
+    publications: publicationsView(ctx, viewer, v),
     can: {
-      replace: canReplaceFile(me, ref),
+      replace: canReplaceFile(me, ref, anyPublished(ctx, v.id)),
       finishChoice: canFinishChoice(me, ref),
       deleteDraft: canDeleteDraft(me, v),
     },

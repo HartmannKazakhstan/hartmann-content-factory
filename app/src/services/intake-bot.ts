@@ -15,6 +15,8 @@ import {
   parseLocalDateTime,
   timeLabel,
   tooBigFor,
+  fmtLimit,
+  PLATFORM_MAX_MB,
   type Choice,
   type TimeKind,
 } from "../domain/intake.ts";
@@ -68,7 +70,7 @@ export function choiceMessage(ctx: Ctx, v: VideoRow): { text: string; keyboard: 
     v.comment ? `Комментарий: ${v.comment}` : "Комментарий: нет — можно прислать текстом, ИИ учтёт его в текстах.",
   ].filter(Boolean);
   const big = enabled.filter((p) => tooBigFor(p, size));
-  const warn = big.map((p) => `⚠️ ${PLATFORM_NAMES[p]} принимает файлы до ${p === "threads" ? "1 ГБ" : "300 МБ"} — Площадка снята.`);
+  const warn = big.map((p) => `⚠️ ${PLATFORM_NAMES[p]} принимает файлы до ${fmtLimit(PLATFORM_MAX_MB[p]!)} — Площадка снята.`);
 
   if (v.status !== "draft" || !v.choice_step) {
     return {

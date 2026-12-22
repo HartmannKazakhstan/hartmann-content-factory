@@ -22,8 +22,9 @@ describe("веб-служба", () => {
 describe("заглушка Площадки", () => {
   it("отвечает по сценарию и ничего не отправляет наружу", async () => {
     const yt = new FakeAdapter("youtube", [{ ok: false, error: "квота", accessExpired: false }]);
-    expect((await yt.publish({ videoPath: "a.mp4", description: "x" })).ok).toBe(false);
-    expect(await yt.publish({ videoPath: "a.mp4", description: "x" })).toMatchObject({ ok: true });
+    const input = { videoPath: "a.mp4", size: 1, durationSec: 10, width: 1080, height: 1920, videoUrl: "https://x/v.mp4", telegramFileId: null, title: "", text: "x", hashtags: [] };
+    expect((await yt.publish(input)).ok).toBe(false);
+    expect(await yt.publish(input)).toMatchObject({ ok: true });
     expect(yt.calls).toHaveLength(2);
   });
 });

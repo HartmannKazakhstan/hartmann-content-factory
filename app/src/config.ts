@@ -40,6 +40,8 @@ export type Config = {
   ffmpeg: string;
   /** Заглушка ИИ для проверки на ПК: тексты пишутся без запросов к OpenAI и Claude (AI_FAKE=1). */
   aiFake: boolean;
+  /** Заглушка Площадок для проверки на ПК (PLATFORMS_FAKE=1): «Подключить» без входа, Публикации выходят на example.test. */
+  platformsFake: boolean;
 };
 
 declare const __BUILD_ID__: string | undefined;
@@ -74,5 +76,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     ffprobe: env.FFPROBE ?? "ffprobe",
     ffmpeg: env.FFMPEG ?? "ffmpeg",
     aiFake: env.AI_FAKE === "1",
+    platformsFake: env.PLATFORMS_FAKE === "1",
   };
 }

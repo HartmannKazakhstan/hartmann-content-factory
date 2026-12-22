@@ -129,6 +129,12 @@ async function probe(ctx: Ctx, group: KeyGroup): Promise<{ ok: boolean; message:
       const r = await http(`https://graph.facebook.com/oauth/access_token?${q}`);
       return r.status === 200 && r.body?.access_token ? { ok: true, message: "работает" } : { ok: false, message: `ошибка: ${errText(r.body, r.status)}` };
     }
+    case "threads": {
+      if (missing.length) return { ok: false, message: `не задан: ${missing.join(", ")}` };
+      const q = new URLSearchParams({ client_id: s("THREADS_APP_ID"), client_secret: s("THREADS_APP_SECRET"), grant_type: "client_credentials" });
+      const r = await http(`https://graph.threads.net/oauth/access_token?${q}`);
+      return r.status === 200 && r.body?.access_token ? { ok: true, message: "работает" } : { ok: false, message: `ошибка: ${errText(r.body, r.status)}` };
+    }
     case "google": {
       if (missing.length) return { ok: false, message: `не задан: ${missing.join(", ")}` };
       // Обмен заведомо неверного кода: «invalid_grant» значит, что Client ID и Secret приняты.

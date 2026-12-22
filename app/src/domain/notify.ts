@@ -18,7 +18,7 @@ export const NOTIFY_EVENTS: NotifyEvent[] = [
   { id: "published", label: "Публикация вышла", hint: "со ссылкой", roles: ["operator"], kinds: ["published"] },
   { id: "all_published", label: "Все Публикации Видео вышли", hint: "одной сводкой", roles: ["admin"], kinds: ["all_published"] },
   { id: "errors", label: "Ошибка Публикации или текстов", roles: ["admin", "operator"], kinds: ["publish_error", "texts_error"] },
-  { id: "platform_access", label: "Доступ к Площадке истекает или истёк", hint: "за 7 дней и в день истечения", roles: ["admin"], kinds: ["platform_expiring", "platform_expired"] },
+  { id: "platform_access", label: "Доступ к Площадке истекает или истёк", hint: "за 7 дней и в день истечения", roles: ["admin"], kinds: ["platform_expiring", "platform_expired", "platform_connected"] },
   { id: "report_ready", label: "Готов Отчёт аналитики", roles: ["admin"], kinds: ["report_ready"] },
   { id: "ideas_ready", label: "Готова Подборка идей", roles: ["admin"], kinds: ["ideas_ready"] },
   { id: "server", label: "Сбой и восстановление сервера", hint: "мониторинг раз в 5 минут", roles: ["admin"], kinds: ["monitor_fail", "monitor_ok"] },

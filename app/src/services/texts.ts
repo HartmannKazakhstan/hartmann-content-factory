@@ -21,6 +21,7 @@ import {
 } from "../domain/texts.ts";
 import { PLATFORMS, type Platform } from "../domain/types.ts";
 import { moveVideo, statusAfterTexts } from "../domain/video.ts";
+import { schedulePublications, textLocked } from "./publications.ts";
 import { TRANSCRIBE_MAX_BYTES, transcribe, writeTexts } from "./ai.ts";
 import { audit } from "./audit.ts";
 import { iso, type Ctx } from "./context.ts";
@@ -172,6 +173,7 @@ async function runJob(ctx: Ctx, job: JobRow): Promise<void> {
     throw e;
   }
   const after = getVideo(ctx, v.id)!;
+  if (still.status === "texts_pending" && after.status === "approved") schedulePublications(ctx, v.id); // без Одобрения — сразу в план выхода
   const what = job.platform ? `${PLATFORM_NAMES[job.platform]}${job.rewrite ? " переписан" : ""}` : `${targets.length} ${targets.length === 1 ? "Площадка" : "Площадки"}`;
   audit(ctx, SERVICE, "texts_written", `Видео №${v.id} «${after.title}»: тексты готовы (${what}, ${models.texts})`);
   if (still.status === "texts_pending") await textsReady(ctx, after);
@@ -286,8 +288,12 @@ export function textsView(ctx: Ctx, viewer: PersonRow, v: VideoRow) {
 
 // ---------- действия из панели
 
-function editable(ctx: Ctx, actor: PersonRow, id: number): VideoRow {
+function editable(ctx: Ctx, actor: PersonRow, id: number, platform?: Platform): VideoRow {
   const v = visibleVideo(ctx, actor, id);
+  const locked = (p: Platform) => textLocked(ctx, v.id, p);
+  if (platform ? locked(platform) : platformsOf(v).some(locked)) {
+    throw new UserError(platform ? `${PLATFORM_NAMES[platform]}: Публикация уже выходит или вышла — правка вышедшего текста в блоке Публикации` : "Часть Публикаций уже вышла — язык не сменить");
+  }
   if (!canEditTexts(personOf(actor), { authorId: v.author_id, status: v.status })) {
     throw new UserError(v.status === "texts_pending" ? "Тексты ещё пишутся" : "Менять тексты этого Видео уже нельзя");
   }
@@ -296,7 +302,7 @@ function editable(ctx: Ctx, actor: PersonRow, id: number): VideoRow {
 
 /** «Переписать ИИ» для одной Площадки. */
 export function rewritePlatform(ctx: Ctx, actor: PersonRow, id: number, platform: Platform, ip?: string): void {
-  const v = editable(ctx, actor, id);
+  const v = editable(ctx, actor, id, platform);
   if (!platformsOf(v).includes(platform)) throw new UserError("Эта Площадка у Видео не выбрана");
   enqueueTexts(ctx, v.id, { platform, rewrite: true, by: actor.id });
   audit(ctx, actorOf(actor, ip), "texts_rewrite", `Видео №${v.id} «${v.title}»: «Переписать ИИ» — ${PLATFORM_NAMES[platform]}`);
@@ -316,7 +322,7 @@ export function changeLanguage(ctx: Ctx, actor: PersonRow, id: number, lang: str
 
 /** Ручная правка текста одной Площадки. */
 export function editText(ctx: Ctx, actor: PersonRow, id: number, platform: Platform, input: any, ip?: string): void {
-  const v = editable(ctx, actor, id);
+  const v = editable(ctx, actor, id, platform);
   const row = textRows(ctx, v.id).find((r) => r.platform === platform);
   if (!row) throw new UserError("Текста для этой Площадки ещё нет");
   let hashtags: string[];

@@ -1,7 +1,7 @@
 ---
 type: task
 status: open
-assignee:
+assignee: claude-session-30
 blocked_by: [29, 25]
 ---
 # Часть 6 «Площадки»: подключение и выход Публикаций

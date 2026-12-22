@@ -6,8 +6,14 @@ import { KZ_OFFSET_MIN } from "./slots.ts";
 
 export const MB = 1024 * 1024;
 
-/** Лимиты Площадок на размер файла (тикет 20): больше — галочка Площадки снимается с предупреждением. */
-export const PLATFORM_MAX_MB: Partial<Record<Platform, number>> = { instagram: 300, threads: 1024 };
+/** Лимиты Площадок на размер файла (тикеты 20, 30): больше — галочка Площадки снимается с предупреждением.
+ *  Facebook: Reels и /videos — берём 1 ГБ (Meta называет 2 ГБ, но для file_url и Reels через сторонние сервисы — 1 ГБ).
+ *  TikTok через Buffer: до 1 ГБ (справка Buffer). Проверить на сервере первыми настоящими Публикациями. */
+export const PLATFORM_MAX_MB: Partial<Record<Platform, number>> = { instagram: 300, threads: 1024, facebook: 1024, tiktok: 1024 };
+
+export function fmtLimit(mb: number): string {
+  return mb >= 1024 ? `${mb / 1024} ГБ` : `${mb} МБ`;
+}
 
 /** Напоминание о незаконченном выборе в боте (тикет 09). */
 export const REMINDER_MS = 30 * 60_000;

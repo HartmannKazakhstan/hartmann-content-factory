@@ -13,6 +13,7 @@ import { iso, type Ctx } from "./context.ts";
 import { UserError, actorOf, getPerson, notifyAdmins, type PersonRow } from "./people.ts";
 import { getSection } from "./settings.ts";
 import { enqueueTexts, platformsOf } from "./texts.ts";
+import { schedulePublications } from "./publications.ts";
 import { currentFile, enabledPlatforms, getVideo, personOf, visibleVideo, type VideoRow } from "./videos.ts";
 
 type DecisionRow = { id: number; video_id: number; kind: DecisionKind; comment: string; person_id: number | null; file_version: number | null; created_at: string };
@@ -178,6 +179,7 @@ export async function approve(ctx: Ctx, admin: PersonRow, id: number, input: unk
       updated_at = ? WHERE id = ?`)
       .run(moveVideo(v.status, "approved"), now, JSON.stringify(choice.platforms), choice.time.kind, choice.time.at ?? null, now, admin.id, now, v.id);
     record(ctx, v.id, "approved", admin.id);
+    schedulePublications(ctx, v.id);
     ctx.db.exec("COMMIT");
   } catch (e) {
     ctx.db.exec("ROLLBACK");

@@ -1,7 +1,9 @@
 // Ключи: значения живут только в .env (права 600) и в памяти процесса. В базе — лишь «задан / когда».
 import fs from "node:fs";
 import path from "node:path";
-import { KEY_NAMES, parseEnv, setEnvLine } from "../domain/keys.ts";
+import { KEY_NAMES, TOKEN_NAMES, parseEnv, setEnvLine } from "../domain/keys.ts";
+
+const KNOWN = new Set([...KEY_NAMES, ...TOKEN_NAMES]);
 
 export class SecretStore {
   private values = new Map<string, string>();
@@ -11,7 +13,7 @@ export class SecretStore {
     private backupDir: string,
     initial: NodeJS.ProcessEnv = {},
   ) {
-    for (const name of KEY_NAMES) {
+    for (const name of KNOWN) {
       const v = initial[name];
       if (v) this.values.set(name, v);
     }
@@ -22,7 +24,9 @@ export class SecretStore {
   reload(): void {
     if (!fs.existsSync(this.envFile)) return;
     for (const [k, v] of Object.entries(parseEnv(fs.readFileSync(this.envFile, "utf8")))) {
-      if (KEY_NAMES.has(k) && v) this.values.set(k, v);
+      if (!KNOWN.has(k)) continue;
+      if (v) this.values.set(k, v);
+      else this.values.delete(k); // стёрто другой службой (отключение Площадки)
     }
   }
 
@@ -52,6 +56,14 @@ export class SecretStore {
     this.values.set(name, value);
     process.env[name] = value;
     return backup;
+  }
+
+  /** Стереть значение (отключение Площадки): строка остаётся пустой, копия .env — как при записи. */
+  clear(name: string, stamp: Date): void {
+    if (!this.values.has(name)) return;
+    this.write(name, "", stamp);
+    this.values.delete(name);
+    delete process.env[name];
   }
 
   private pruneBackups(keep: number) {

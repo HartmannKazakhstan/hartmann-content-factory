@@ -5,6 +5,9 @@ import { createCtx } from "./services/create-ctx.ts";
 import { cleanupOld } from "./services/audit.ts";
 import { enqueueOrphans, resetStaleJobs, runNextTextJob } from "./services/texts.ts";
 import { recordChecks, runChecks, systemProbe, workerChecks } from "./services/monitor.ts";
+import { resetStalePublications, runNextPublication, scheduleMissing } from "./services/publications.ts";
+import { renewAccess } from "./services/platforms.ts";
+import { PLATFORMS, type Platform } from "./domain/types.ts";
 
 const config = loadConfig();
 const db = openDb(config.databasePath);
@@ -43,6 +46,43 @@ const texts = async () => {
   }
 };
 timers.push(setInterval(texts, 3000));
+
+// Публикации (тикет 30): по одной на Площадку за раз, Площадки — параллельно. Раз в 15 с.
+const stalePubs = resetStalePublications(ctx);
+if (stalePubs) console.log(`публикации: возвращено в очередь после перезапуска — ${stalePubs}`);
+const planned = scheduleMissing(ctx);
+if (planned) console.log(`публикации: запланировано для уже одобренных Видео — ${planned}`);
+const pubBusy = new Set<Platform>();
+const publish = () => {
+  for (const p of PLATFORMS) {
+    if (pubBusy.has(p)) continue;
+    pubBusy.add(p);
+    (async () => {
+      try {
+        while (await runNextPublication(ctx, p)) {
+          /* следующая Публикация этой Площадки */
+        }
+      } catch (e) {
+        console.error(`публикации ${p}: сбой очереди`, e);
+      } finally {
+        pubBusy.delete(p);
+      }
+    })();
+  }
+};
+timers.push(setInterval(publish, 15_000));
+setTimeout(publish, 3000);
+
+// Доступ к Площадкам (тикет 30): продление Threads и Instagram, предупреждение за 7 дней — раз в час.
+const renew = async () => {
+  try {
+    const r = await renewAccess(ctx);
+    if (r.length) console.log(`доступ к Площадкам: ${r.join("; ")}`);
+  } catch (e) {
+    console.error("доступ к Площадкам: проверка не удалась", e);
+  }
+};
+timers.push(setTimeout(renew, 30_000), setInterval(renew, 3600_000));
 
 // Мониторинг (тикет 24): раз в 5 мин; сбой подтверждается повторной проверкой через 30 с.
 if (config.monitor) {

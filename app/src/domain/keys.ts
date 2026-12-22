@@ -25,6 +25,15 @@ export const KEY_GROUPS: KeyGroup[] = [
     ],
   },
   {
+    id: "threads",
+    title: "Meta · Threads",
+    note: "У Threads свои ID и секрет (кабинет Meta → Threads API), ключи Meta не подходят.",
+    keys: [
+      { name: "THREADS_APP_ID", label: "Threads App ID" },
+      { name: "THREADS_APP_SECRET", label: "Threads App Secret" },
+    ],
+  },
+  {
     id: "google",
     title: "Google · YouTube",
     keys: [
@@ -47,6 +56,17 @@ export const KEY_GROUPS: KeyGroup[] = [
 ];
 
 export const KEY_NAMES = new Set(KEY_GROUPS.flatMap((g) => g.keys.map((k) => k.name)));
+
+/**
+ * Токены Площадок (тикет 30): их пишет в .env сам сервис после входа Админа в аккаунт Площадки.
+ * На экране «Ключи» их нет и вручную они не вводятся.
+ */
+export const TOKEN_NAMES = new Set([
+  "GOOGLE_REFRESH_TOKEN", // YouTube: бессрочный, пока приложение Google «In production»
+  "META_USER_TOKEN", // Instagram: токен пользователя Facebook, ~60 дней
+  "META_PAGE_TOKEN", // Facebook: токен Страницы, бессрочный
+  "THREADS_TOKEN", // Threads: 60 дней, продлевается сам
+]);
 
 export function groupOfKey(name: string): KeyGroup | undefined {
   return KEY_GROUPS.find((g) => g.keys.some((k) => k.name === name));

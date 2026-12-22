@@ -241,16 +241,135 @@ function Slots({ value, onChange }: { value: string[]; onChange: (v: string[]) =
 
 // ---------- Площадки
 
+type Conn = {
+  status: "connected" | "expired" | "disconnected";
+  account: string;
+  expiresAt: string | null;
+  expiring: boolean;
+  autoRenew: boolean;
+  connectedAt: string | null;
+  connectedBy: string;
+  problem: string | null;
+  kind: "oauth" | "channel" | "buffer";
+  keysOk: boolean;
+  keysGroup: string;
+  waiting: number;
+};
+type Conns = Record<Platform, Conn>;
+
+const fmtDay = (iso: string) => new Date(new Date(iso).getTime() + 5 * 3600_000).toISOString().slice(0, 10).split("-").reverse().join(".");
+
+/** Ярлык Площадки в списке: подключена, доступ истёк, не подключена, выключена. */
+function connLabel(c: Conn | undefined, enabled: boolean): [string, string] {
+  if (!enabled) return ["off", "выключена"];
+  if (!c) return ["off", "…"];
+  if (c.status === "expired") return ["er", "доступ истёк"];
+  if (c.status !== "connected") return ["wt", "не подключена"];
+  if (c.expiring) return ["wt", "доступ истекает"];
+  return ["ok", c.kind === "buffer" ? "через Buffer" : c.kind === "channel" ? "бот в канале" : "подключено"];
+}
+
+/** Подключение Площадки (тикет 30): вход в аккаунт, канал Telegram, канал TikTok в Buffer. Только Админ. */
+function Connection({ platform, c, onChanged }: { platform: Platform; c: Conn | undefined; onChanged: (c: Conns, msg?: string) => void }) {
+  const name = PLATFORM_NAMES[platform];
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [channel, setChannel] = useState("@");
+  const [choose, setChoose] = useState<{ id: string; name: string }[] | null>(null);
+  const [confirmOff, setConfirmOff] = useState(false);
+  useEffect(() => { setErr(null); setChoose(null); setConfirmOff(false); }, [platform]);
+  if (!c) return <div className="conn"><div className="k"><span>Загрузка…</span></div></div>;
+
+  const connect = async (body: object = {}) => {
+    setBusy(true);
+    setErr(null);
+    try {
+      const r = await api<{ url?: string; done?: boolean; choose?: { id: string; name: string }[]; connections: Conns }>(`/platforms/${platform}/connect`, body);
+      if (r.url) return location.assign(r.url); // вход на Площадке, вернёт на /oauth/…/callback
+      if (r.choose) return setChoose(r.choose);
+      setChoose(null);
+      onChanged(r.connections, `${name} подключена`);
+    } catch (e) {
+      setErr((e as ApiError).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const off = async () => {
+    setBusy(true);
+    try {
+      const r = await api<{ connections: Conns }>(`/platforms/${platform}/disconnect`, {});
+      setConfirmOff(false);
+      onChanged(r.connections, `${name} отключена`);
+    } catch (e) {
+      setErr((e as ApiError).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const on = c.status === "connected";
+  const meta = platform === "facebook" || platform === "instagram";
+  const title = on ? `Подключено${c.account ? `: ${c.account}` : ""}`
+    : c.status === "expired" ? `Доступ истёк${c.expiresAt ? ` ${fmtDay(c.expiresAt)}` : ""}` : "Не подключена";
+  const hint = on
+    ? c.expiresAt
+      ? c.expiring ? `доступ истекает ${fmtDay(c.expiresAt)} — нажмите «Переподключить»` : `доступ продлевается сам · до ${fmtDay(c.expiresAt)}`
+      : c.kind === "channel" ? "бот публикует в канал и правит подписи" : c.kind === "buffer" ? "TikTok публикуется через Buffer" : "доступ бессрочный"
+    : c.waiting ? `Публикации ждут подключения (${c.waiting}) и выйдут сами` : c.problem ?? (c.kind === "channel" ? "Бот должен быть админом канала с правом публикации и правки" : c.kind === "buffer" ? "Канал TikTok подключите в Buffer, токен Buffer — на экране «Ключи»" : meta ? "Один вход Meta подключает и Facebook, и Instagram" : `Вход в аккаунт ${name}`);
+  const action = c.kind === "channel"
+    ? null
+    : <button type="button" className={`btn sm ${on && !c.expiring ? "" : "p"}`} disabled={busy || !c.keysOk} onClick={() => connect()}>{on ? "Переподключить" : `Подключить ${name}`}</button>;
+  return (
+    <div className="stack" style={{ gap: 10 }}>
+      <div className={`conn ${on && !c.expiring ? "" : "wt"}`}>
+        <div className="k"><b>{title}</b><span>{hint}</span></div>
+        {action}
+        {on && (confirmOff
+          ? <><button type="button" className="btn sm" onClick={() => setConfirmOff(false)}>Нет</button><button type="button" className="btn sm r" disabled={busy} onClick={off}>Да, отключить</button></>
+          : <button type="button" className="btn sm r" onClick={() => setConfirmOff(true)}>Отключить</button>)}
+      </div>
+      {on && c.problem && <div className="msg warn">{c.problem}</div>}
+      {!c.keysOk && <div className="msg warn">Сначала введите ключи «{c.keysGroup}» на экране «Ключи».</div>}
+      {c.kind === "channel" && (
+        <div className="conn-form">
+          <input type="text" aria-label="Канал" value={channel} placeholder="@hartmann_content" onChange={(e) => setChannel(e.target.value.trim())} />
+          <button type="button" className={`btn sm ${on ? "" : "p"}`} disabled={busy || !c.keysOk || channel.length < 3} onClick={() => connect({ channel })}>{on ? "Сменить канал" : "Подключить канал"}</button>
+        </div>
+      )}
+      {choose && (
+        <div className="conn-form">
+          <span className="dim">В Buffer несколько каналов TikTok:</span>
+          {choose.map((x) => <button type="button" key={x.id} className="btn sm" disabled={busy} onClick={() => connect({ channelId: x.id })}>{x.name || x.id}</button>)}
+        </div>
+      )}
+      <ErrorMsg error={err} />
+    </div>
+  );
+}
+
 function Platforms({ value, set }: { value: S["platforms"]; set: (fn: (v: S["platforms"]) => S["platforms"]) => void }) {
-  const [cur, setCur] = useState<Platform>("instagram");
+  const [cur, setCur] = useState<Platform>(() => {
+    const q = new URLSearchParams(location.search);
+    const hint = `${q.get("p") ?? ""} ${q.get("connected") ?? ""}`;
+    return PLATFORMS.find((p) => hint.includes(PLATFORM_NAMES[p])) ?? "instagram";
+  });
   const p = value[cur];
   const upd = (patch: Partial<PlatformSettings>) => set((v) => ({ ...v, [cur]: { ...v[cur], ...patch } }));
   const name = PLATFORM_NAMES[cur];
   const hashtags = Array.isArray(p.hashtags) ? p.hashtags.join(" ") : (p.hashtags as unknown as string);
-  const connHint =
-    cur === "tiktok" ? "TikTok публикуется через Buffer: токен — на экране «Ключи», подключение аккаунта — в Части 6"
-    : cur === "telegram" ? "Бот должен быть админом канала — подключение в Части 6"
-    : "Вход в аккаунт Площадки (OAuth) появится в Части 6 «Площадки»";
+  const conns = useApi<{ connections: Conns }>("/platforms");
+  const [local, setLocal] = useState<Conns | null>(null);
+  const [toast, show] = useToast();
+  // Вернулись со входа на Площадке: ?connected=… или ?error=…
+  const [back] = useState(() => {
+    const q = new URLSearchParams(location.search);
+    const r = { ok: q.get("connected"), error: q.get("error") };
+    if (r.ok || r.error || q.has("p")) history.replaceState(null, "", location.pathname);
+    return r;
+  });
+  useEffect(() => { if (back.ok) show(`Подключено: ${back.ok}`); }, [back, show]);
+  const all = local ?? conns.data?.connections ?? null;
   return (
     <>
       <section className="card">
@@ -259,7 +378,7 @@ function Platforms({ value, set }: { value: S["platforms"]; set: (fn: (v: S["pla
           {PLATFORMS.map((id) => (
             <button type="button" key={id} className={`pc ${id === cur ? "on" : ""}`} onClick={() => setCur(id)}>
               <span className="top"><span className="ico">{PLATFORM_ABBR[id]}</span><b>{PLATFORM_NAMES[id]}</b></span>
-              <span className={`st ${value[id].enabled ? "wt" : "off"}`}>{value[id].enabled ? "не подключена" : "выключена"}</span>
+              {(() => { const [k, t] = connLabel(all?.[id], value[id].enabled); return <span className={`st ${k}`}>{t}</span>; })()}
               <span className="slots num">{value[id].slots.length ? value[id].slots.join(" · ") : "без Слотов"}</span>
             </button>
           ))}
@@ -277,10 +396,9 @@ function Platforms({ value, set }: { value: S["platforms"]; set: (fn: (v: S["pla
             <Toggle on={p.enabled} label={`Включить ${name}`} onChange={(enabled) => upd({ enabled })} />
           </span>
         </div>
-        <div className="conn wt">
-          <div className="k"><b>Не подключена</b><span>{connHint}</span></div>
-          <button type="button" className="btn sm p" disabled title="Часть 6 «Площадки»">Подключить {name}</button>
-        </div>
+        {back.error && <div className="msg err">Не подключено: {back.error}</div>}
+        <ErrorMsg error={conns.error} />
+        <Connection platform={cur} c={all?.[cur]} onChanged={(c, msg) => { setLocal(c); if (msg) show(msg); }} />
         {!p.enabled && <div className="msg warn">Выключенную Площадку бот не предлагает Операторам, на неё ничего не публикуется.</div>}
         <div className="g2">
           <Field label="Слоты выхода" hint="время по Астане"><Slots value={p.slots} onChange={(slots) => upd({ slots })} /></Field>
@@ -309,6 +427,7 @@ function Platforms({ value, set }: { value: S["platforms"]; set: (fn: (v: S["pla
           </div>
         </Field>
       </section>
+      {toast}
     </>
   );
 }

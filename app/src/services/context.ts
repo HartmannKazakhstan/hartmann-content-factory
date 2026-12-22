@@ -4,6 +4,8 @@ import type { Db } from "../db/index.ts";
 import type { TelegramClient } from "./telegram.ts";
 import type { SecretStore } from "./secrets.ts";
 import type { ProbeResult } from "../domain/intake.ts";
+import type { Platform } from "../domain/types.ts";
+import type { PlatformAdapter } from "../platforms/adapter.ts";
 
 export type Ctx = {
   db: Db;
@@ -22,6 +24,8 @@ export type Ctx = {
   extractAudio: (file: string, out: string, kbps: number) => Promise<AudioResult>;
   /** Свободно на диске с Видео, байт (null — не узнать). В тестах подменяется. */
   freeDisk: () => number | null;
+  /** Адаптеры Площадок вместо настоящих (автотесты, PLATFORMS_FAKE=1). */
+  adapters?: Partial<Record<Platform, PlatformAdapter>>;
   /** Бот подхватывает новый токен без перезапуска службы. */
   onBotTokenChanged?: () => void;
 };

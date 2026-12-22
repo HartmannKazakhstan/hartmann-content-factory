@@ -89,10 +89,10 @@ async function uploadWithBreak(app: App, b: Browser, data: Buffer, name?: string
 // ---------- правила
 
 describe("правила Приёма Видео", () => {
-  it("Площадки по размеру файла: Instagram до 300 МБ, Threads до 1 ГБ", () => {
+  it("Площадки по размеру файла: Instagram до 300 МБ, Threads, Facebook и TikTok до 1 ГБ", () => {
     const all = ["youtube", "instagram", "tiktok", "telegram", "facebook", "threads"] as const;
     expect(defaultPlatforms([...all], 200 * MB)).toEqual({ checked: [...all], tooBig: [] });
-    expect(defaultPlatforms([...all], 1.5 * 1024 * MB)).toEqual({ checked: ["youtube", "tiktok", "telegram", "facebook"], tooBig: ["instagram", "threads"] });
+    expect(defaultPlatforms([...all], 1.5 * 1024 * MB)).toEqual({ checked: ["youtube", "telegram"], tooBig: ["instagram", "tiktok", "facebook", "threads"] });
     expect(defaultPlatforms(["youtube", "threads"], 500 * MB).checked).toEqual(["youtube", "threads"]);
     expect(() => normalizeChoice({ platforms: ["instagram"], time: { kind: "now" } }, [...all], 400 * MB, new Date())).toThrow(/300 МБ/);
     expect(() => normalizeChoice({ platforms: [], time: { kind: "now" } }, [...all], MB, new Date())).toThrow(/хотя бы одну/);
@@ -174,6 +174,8 @@ describe("Приём Видео", () => {
     const labels = choose.keyboard!.flat().map((b) => b.text);
     expect(labels).toContain("✅ YouTube");
     expect(labels).toContain("🚫 Instagram"); // 1,5 ГБ больше 300 МБ — снята
+    expect(labels).toContain("🚫 TikTok"); // TikTok через Buffer и Facebook — до 1 ГБ (тикет 30)
+    expect(labels).toContain("🚫 Facebook");
 
     // Черновик уже в панели
     let b = (await erzhan.get("/api/videos/board")).json;
@@ -184,11 +186,11 @@ describe("Приём Видео", () => {
     await press(t, ERZHAN, /Дальше/);
     expect(lastKeyboard(t, ERZHAN.id).text).toMatch(/Шаг 2 из 2/);
     await press(t, ERZHAN, /Ближайший Слот/);
-    expect(lastKeyboard(t, ERZHAN.id).text).toMatch(/✅ Видео принято[\s\S]*YouTube, TikTok, Facebook[\s\S]*ближайший Слот/);
+    expect(lastKeyboard(t, ERZHAN.id).text).toMatch(/✅ Видео принято[\s\S]*Площадки: YouTube\n[\s\S]*ближайший Слот/);
 
     b = (await erzhan.get("/api/videos/board")).json;
     const card = b.columns[0].items[0];
-    expect(card).toMatchObject({ status: "texts_pending", statusLabel: "Готовятся тексты", platforms: ["youtube", "tiktok", "facebook"], when: "выход ближайший Слот" });
+    expect(card).toMatchObject({ status: "texts_pending", statusLabel: "Готовятся тексты", platforms: ["youtube"], when: "выход ближайший Слот" });
     const v = (await admin.get(`/api/videos/${card.id}`)).json;
     expect(v).toMatchObject({ comment: "Диагностика Camry сканером Launch X431", author: "Ержан", time: { kind: "next_slot" } });
     expect(v.files).toMatchObject([{ version: 1, name: "IMG_4127.MOV", codec: "HEVC", source: "bot" }]);
