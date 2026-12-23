@@ -260,6 +260,8 @@ export type ScenarioRequest = {
   existing: { title: string; hook: string }[];
   /** «Не подходит» (последние 20, все источники) — так не делать. */
   rejected: { title: string; hook: string }[];
+  /** Что было не так в прошлом ответе — для повторного запроса. */
+  fix?: string[];
 };
 
 export function scenarioPrompt(r: ScenarioRequest): string {
@@ -271,7 +273,41 @@ export function scenarioPrompt(r: ScenarioRequest): string {
   ];
   if (r.existing.length) parts.push(`Уже есть Сценарии (напиши заметно другие):\n${r.existing.map((s) => `— ${s.title}: ${s.hook}`).join("\n")}`);
   if (r.rejected.length) parts.push(`Эти идеи отмечены «Не подходит» — не повторяй их подачу:\n${r.rejected.map((s) => `— ${s.title}: ${s.hook}`).join("\n")}`);
+  if (r.fix?.length) parts.push(`Прошлый ответ не годится:\n${r.fix.map((x) => `— ${x}`).join("\n")}\nПерепиши все 3 Сценария с учётом этого.`);
+  parts.push(SCENARIO_CHECK);
   return parts.join("\n\n");
+}
+
+/** Проверка в конце запроса: модель лучше соблюдает правила, стоящие последними. */
+export const SCENARIO_CHECK = [
+  "Перед ответом проверь каждый Сценарий:",
+  "— снять можно в шоуруме в Алматы, с оборудованием из списка; в зацепке и кадрах НЕТ подъёмника, ямы, ремонтной зоны, машины внутри или на стенде;",
+  "— цифры и условия из Заметки — дословно; ничего не выдумано;",
+  "— три Сценария разные по подаче (сценка с юмором, цифры на экране, разговор или обзор).",
+].join("\n");
+
+/** Что нельзя снять в шоуруме (тикет 46): ищем в зацепке и кадрах, не в тексте за кадром. */
+const NOT_IN_SHOWROOM: { re: RegExp; what: string }[] = [
+  { re: /подъ[её]мник/i, what: "подъёмник" },
+  { re: /(?:^|[^а-яё])ям[аеуыо](?:[^а-яё]|$)/i, what: "смотровая яма" },
+  { re: /ремонтн\S* (?:зон|бокс|цех)/i, what: "ремонтная зона" },
+  { re: /машин\S* (?:на стенде|на подъ|в боксе|в зале|в шоуруме|в офисе|заезжа)/i, what: "машина внутри" },
+  { re: /(?:под машин|под днищ|колесо на машин)/i, what: "работа с машиной" },
+];
+
+/** Нарушения в Сценариях: «Сценарий 2: подъёмник в кадре». Если сама Заметка о подъёмнике — слово «подъёмник» допустимо. */
+export function showroomViolations(list: Scenario[], noteText: string): string[] {
+  const aboutLift = /подъ[её]мник/i.test(noteText);
+  const out: string[] = [];
+  list.forEach((sc, i) => {
+    const seen = [sc.hook, ...sc.shots].join("\n");
+    for (const v of NOT_IN_SHOWROOM) {
+      if (aboutLift && v.what === "подъёмник") continue;
+      if (v.re.test(seen)) out.push(`Сценарий ${i + 1} «${sc.title}»: в кадре ${v.what} — в шоуруме этого нет.`);
+    }
+  });
+  if (list.length < 3) out.push(`Сценариев ${list.length}, а нужно 3.`);
+  return out;
 }
 
 export function scenarioSchema() {

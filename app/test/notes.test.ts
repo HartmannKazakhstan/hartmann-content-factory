@@ -5,7 +5,7 @@ import path from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { migrations } from "../src/db/migrations.ts";
 import { migrate, openDb } from "../src/db/index.ts";
-import { addDays, cappedModel, claudeCost, parseEventDay, remindAt } from "../src/domain/notes.ts";
+import { addDays, cappedModel, claudeCost, parseEventDay, remindAt, showroomViolations } from "../src/domain/notes.ts";
 import { buildPrompt } from "../src/domain/texts.ts";
 import { handleUpdate } from "../src/services/bot.ts";
 import { claudeSpent, recordClaude } from "../src/services/claude-usage.ts";
@@ -173,6 +173,36 @@ describe("Заметки", () => {
     expect((t.db.prepare("SELECT COUNT(*) AS c FROM ai_usage").get() as { c: number }).c).toBe(4);
     list = (await erzhan.get("/api/notes")).json;
     expect(list.items[0].scenarios).toBe(4);
+  });
+
+  it("в кадре только то, что есть в шоуруме: подъёмник в Сценарии → повторный запрос с причиной", async () => {
+    const lift = scen(3);
+    lift[0].hook = "Сотрудник у подъёмника отвечает в камеру: «Чтобы подъёмники не простаивали!»";
+    lift[2].shots = ["Машина на стенде сход-развала", "Крупно экран"];
+    const answers = [claude({ scenarios: lift }), claude({ scenarios: scen(3, "ок") })];
+    anthropic(() => answers.shift() ?? claude({ scenarios: scen(3, "лишний") }));
+    const r = await admin.post("/api/notes", { text: "Рассрочка 0-0-24 на всё оборудование от Kaspi", day: "2026-12-28" });
+    expect(r.status).toBe(200);
+    const before = bodyOf(t, "anthropic").length;
+    await runScenarios();
+    const calls = bodyOf(t, "anthropic").slice(before);
+    expect(calls).toHaveLength(2);
+    const first = calls[0].messages[0].content as string;
+    expect(first).toMatch(/Перед ответом проверь[\s\S]*НЕТ подъёмника/); // правило — последним в запросе
+    const retry = calls[1].messages[0].content as string;
+    expect(retry).toContain("Сценарий 1 «Сценарий 1»: в кадре подъёмник");
+    expect(retry).toContain("Сценарий 3 «Сценарий 3»: в кадре машина внутри");
+    const n = (await admin.get(`/api/notes/${r.json.id}`)).json;
+    expect(n.scenarioList.map((s: { title: string }) => s.title)).toEqual(["Сценарий ок1", "Сценарий ок2", "Сценарий ок3"]);
+  });
+
+  it("Заметка о подъёмнике: слово «подъёмник» в кадре допустимо (каталог, коробка); машина внутри — нет", () => {
+    const sc = scen(3).map((x) => ({ ...x, durationSec: 25, platforms: [] as never[] }));
+    sc[0].shots = ["Менеджер листает каталог подъёмников"];
+    expect(showroomViolations(sc, "Акция на подъёмники Nordberg")).toEqual([]);
+    expect(showroomViolations(sc, "Рассрочка 0-0-24")).toHaveLength(1);
+    sc[1].hook = "Машина заезжает в шоурум";
+    expect(showroomViolations(sc, "Акция на подъёмники Nordberg")).toEqual(["Сценарий 2 «Сценарий 2»: в кадре машина внутри — в шоуруме этого нет."]);
   });
 
   it("текст боту → Заметка; «Изменить дату» ждёт дату словами; «Отмена» — ничего не сохраняет", async () => {

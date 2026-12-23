@@ -26,6 +26,7 @@ import {
   parseScenarios,
   scenarioPrompt,
   scenarioSchema,
+  showroomViolations,
   type ParsedNote,
   type Scenario,
   type ScenarioRequest,
@@ -135,16 +136,25 @@ export async function parseNote(ctx: Ctx, raw: string): Promise<ParsedNote> {
 export async function writeScenarios(ctx: Ctx, req: ScenarioRequest): Promise<{ scenarios: Scenario[]; model: string }> {
   const wanted = getSection(ctx, "models").scenarios;
   if (ctx.config.aiFake) return { scenarios: fakeScenarios(req), model: wanted };
-  const { json, model } = await aiJson(ctx, wanted, {
-    task: "scenarios",
-    system: SCENARIO_SYSTEM,
-    prompt: scenarioPrompt(req),
-    schema: scenarioSchema(),
-    name: "scenarios",
-    effort: "high",
-    timeoutMs: 600_000,
-  });
-  return { scenarios: parseScenarios(json), model };
+  // До 2 повторов, если в кадре то, чего нет в шоуруме; после — отдаём лучший из ответов.
+  let best: { scenarios: Scenario[]; model: string; bad: number } | null = null;
+  let fix: string[] = [];
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const { json, model } = await aiJson(ctx, wanted, {
+      task: "scenarios",
+      system: SCENARIO_SYSTEM,
+      prompt: scenarioPrompt({ ...req, fix }),
+      schema: scenarioSchema(),
+      name: "scenarios",
+      effort: "high",
+      timeoutMs: 600_000,
+    });
+    const scenarios = parseScenarios(json);
+    fix = showroomViolations(scenarios, req.note.text);
+    if (!best || fix.length < best.bad) best = { scenarios, model, bad: fix.length };
+    if (fix.length === 0) break;
+  }
+  return { scenarios: best!.scenarios, model: best!.model };
 }
 
 type AiCall = { task: string; system: string; prompt: string; schema: object; name: string; effort: "low" | "medium" | "high"; timeoutMs?: number };
