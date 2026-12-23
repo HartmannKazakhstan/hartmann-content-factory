@@ -46,7 +46,9 @@ export type VideoRow = {
   time_at: string | null;
   language: string | null;
   source: "bot" | "panel";
-  choice_step: "platforms" | "time" | "date" | null;
+  /** Шаги бота; note — «К Заметке?» (тикет 46), есть только когда впереди есть Заметки на 14 дней. */
+  choice_step: "note" | "platforms" | "time" | "date" | null;
+  note_id: number | null;
   choice_done_at: string | null;
   reminded_at: string | null;
   created_at: string;
@@ -144,7 +146,7 @@ function insertFile(ctx: Ctx, videoId: number, version: number, f: NewFile, sour
 export function createVideo(
   ctx: Ctx,
   author: PersonRow,
-  o: { source: "bot" | "panel"; comment: string; file: NewFile; choice: Choice | null; platforms?: Platform[]; ip?: string },
+  o: { source: "bot" | "panel"; comment: string; file: NewFile; choice: Choice | null; platforms?: Platform[]; ip?: string; noteId?: number | null },
 ): VideoRow {
   const now = iso(ctx.now());
   const comment = o.comment.trim().slice(0, 2000);
@@ -156,11 +158,11 @@ export function createVideo(
     const r = ctx.db
       .prepare(
         `INSERT INTO videos (author_id, status, status_at, title, comment, platforms, time_kind, time_at, source, choice_step,
-           choice_done_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           choice_done_at, note_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(author.id, status, now, videoTitle(comment, o.file.name), comment, JSON.stringify(platforms),
         o.choice?.time.kind ?? null, o.choice?.time.at ?? null, o.source, o.choice ? null : "platforms",
-        o.choice ? now : null, now, now);
+        o.choice ? now : null, o.noteId ?? null, now, now);
     id = Number(r.lastInsertRowid);
     insertFile(ctx, id, 1, o.file, o.source, author.id, now);
     if (o.choice) enqueueTexts(ctx, id, { by: author.id });

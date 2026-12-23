@@ -11,6 +11,7 @@ import { PLATFORMS, type Platform } from "./domain/types.ts";
 import { makeMissingThumbs } from "./services/thumbs.ts";
 import { backupTick } from "./services/backup.ts";
 import { deleteOldVideoFiles } from "./services/storage.ts";
+import { cleanupNotes, noteReminders, resetStaleScenarioJobs, runNextScenarioJob } from "./services/notes.ts";
 
 const config = loadConfig();
 const db = openDb(config.databasePath);
@@ -49,6 +50,46 @@ const texts = async () => {
   }
 };
 timers.push(setInterval(texts, 3000));
+
+// Заметки (тикет 46): очередь Сценариев, напоминания «Пора снимать» и в день события, хранение год.
+const staleScen = resetStaleScenarioJobs(ctx);
+if (staleScen) console.log(`сценарии: возвращено в очередь после перезапуска — ${staleScen}`);
+let scenBusy = false;
+const scenarios = async () => {
+  if (scenBusy) return;
+  scenBusy = true;
+  try {
+    while (await runNextScenarioJob(ctx)) {
+      /* следующая задача */
+    }
+  } catch (e) {
+    console.error("сценарии: сбой очереди", e);
+  } finally {
+    scenBusy = false;
+  }
+};
+timers.push(setInterval(scenarios, 3000));
+let remindBusy = false;
+const reminders = async () => {
+  if (remindBusy) return;
+  remindBusy = true;
+  try {
+    for (const line of await noteReminders(ctx)) console.log(`заметки: ${line}`);
+  } catch (e) {
+    console.error("заметки: напоминания не прошли", e);
+  } finally {
+    remindBusy = false;
+  }
+};
+const notesHourly = () => {
+  try {
+    const n = cleanupNotes(ctx);
+    if (n) console.log(`заметки: удалено прошедших больше года назад без Видео — ${n}`);
+  } catch (e) {
+    console.error("заметки: чистка не удалась", e);
+  }
+};
+timers.push(setTimeout(reminders, 15_000), setInterval(reminders, 60_000), setTimeout(notesHourly, 50_000), setInterval(notesHourly, 3600_000));
 
 // Публикации (тикет 30): по одной на Площадку за раз, Площадки — параллельно. Раз в 15 с.
 const stalePubs = resetStalePublications(ctx);

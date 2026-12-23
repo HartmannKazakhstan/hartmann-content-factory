@@ -12,6 +12,8 @@ import {
   MODEL_CHOICES,
   MODEL_NOTE,
   MODEL_TASKS,
+  MODEL_TASK_IDS,
+  CLAUDE_CAP,
   PLATFORM_ABBR,
   PLATFORM_NAMES,
   SECTION_IDS,
@@ -53,7 +55,8 @@ const SECTION_TITLE: Record<SectionId, string> = {
 };
 
 type Admin = { id: number; name: string; telegramLinked: boolean };
-type Loaded = { settings: S; admins: Admin[]; disk: { freeGb: number; totalGb: number } | null; backup: BackupView };
+type ClaudeView = { monthLabel: string; spentUsd: number; capUsd: number; requests: number; capped: boolean; fallback: string; warnAt: number };
+type Loaded = { settings: S; admins: Admin[]; disk: { freeGb: number; totalGb: number } | null; backup: BackupView; claude?: ClaudeView };
 
 /** Черновик: поля ввода могут временно хранить текст (хештеги, числа) — сервер приводит их к виду при сохранении. */
 type Draft = S;
@@ -154,7 +157,7 @@ export function Settings({ path, go }: { path: string; go: (to: string) => void 
           {draft && data && sec === "platforms" && <Platforms value={draft.platforms} set={(fn) => set("platforms", fn)} />}
           {draft && sec === "report" && <Report value={draft.report} set={(fn) => set("report", fn)} />}
           {draft && sec === "ideas" && <Ideas value={draft.ideas} set={(fn) => set("ideas", fn)} />}
-          {draft && sec === "models" && <Models value={draft.models} set={(fn) => set("models", fn)} />}
+          {draft && sec === "models" && <Models value={draft.models} set={(fn) => set("models", fn)} claude={data?.claude} />}
           {draft && data && sec === "storage" && <Storage value={draft.storage} set={(fn) => set("storage", fn)} admins={data.admins} disk={data.disk} backup={data.backup} />}
           {!data && !error && sec !== "ops" && sec !== "notify" && <div className="dim">Загрузка…</div>}
 
@@ -562,13 +565,48 @@ function Ideas({ value: s, set }: { value: IdeasSettings; set: (fn: (v: IdeasSet
 
 // ---------- Модели ИИ
 
-function Models({ value, set }: { value: ModelSettings; set: (fn: (v: ModelSettings) => ModelSettings) => void }) {
+const usd = (n: number) => `$${n.toFixed(2).replace(".", ",")}`;
+
+function Models({ value, set, claude }: { value: ModelSettings; set: (fn: (v: ModelSettings) => ModelSettings) => void; claude?: ClaudeView }) {
+  const [cap, setCap] = useState(String(value.claudeCapUsd));
+  useEffect(() => setCap(String(value.claudeCapUsd)), [value.claudeCapUsd]);
+  const pct = claude ? Math.min(100, Math.round((claude.spentUsd / Math.max(claude.capUsd, 0.01)) * 100)) : 0;
+  const tone = claude?.capped ? "var(--red)" : pct >= 80 ? "var(--orange)" : "var(--lime)";
   return (
     <section className="card">
       <h2>Модели ИИ</h2>
-      <div className="desc">Отдельно для каждой задачи, ★ — рекомендуемая · ≈ $2,4 в месяц на рекомендуемой связке, ≈ $6,3 если всё на gpt-6.2-sol</div>
+      <div className="desc">Отдельно для каждой задачи, ★ — рекомендуемая. Claude можно выбрать везде, кроме расшифровки.</div>
+      <div style={{ marginTop: 16 }}>
+        <Row title="Потолок расходов Claude" hint={`долларов в месяц · на 80 % — Уведомление, на 100 % — до конца месяца ${claude?.fallback ?? "claude-sonnet-5-6"}`}>
+          <input
+            type="text"
+            className="num"
+            inputMode="numeric"
+            aria-label="Потолок расходов Claude"
+            style={{ width: 90 }}
+            value={cap}
+            onChange={(e) => {
+              setCap(e.target.value);
+              const n = Number(e.target.value.replace(",", "."));
+              if (Number.isInteger(n) && n >= CLAUDE_CAP.min && n <= CLAUDE_CAP.max) set((v) => ({ ...v, claudeCapUsd: n }));
+            }}
+          />
+        </Row>
+        {claude && (
+          <div style={{ margin: "4px 0 8px" }}>
+            <div className="desc">
+              Потрачено в {claude.monthLabel}: <span className="num" style={{ color: tone }}>{usd(claude.spentUsd)}</span> из {usd(claude.capUsd)} · запросов:{" "}
+              <span className="num">{claude.requests}</span>
+              {claude.capped && <> · <b style={{ color: "var(--red)" }}>Потолок достигнут — до конца месяца {claude.fallback}</b></>}
+            </div>
+            <div className="cap-bar" role="meter" aria-label="Расходы Claude за месяц" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}>
+              <i style={{ width: `${pct}%`, background: tone }} />
+            </div>
+          </div>
+        )}
+      </div>
       <div style={{ marginTop: 12 }}>
-        {(Object.keys(MODEL_TASKS) as (keyof ModelSettings)[]).map((k) => (
+        {MODEL_TASK_IDS.map((k) => (
           <Row key={k} title={MODEL_TASKS[k][0]} hint={MODEL_TASKS[k][1]}>
             <select aria-label={MODEL_TASKS[k][0]} value={value[k]} onChange={(e) => set((v) => ({ ...v, [k]: e.target.value }))}>
               {MODEL_CHOICES[k].map((m, i) => <option key={m} value={m}>{m}{i === 0 ? " ★" : ""}{MODEL_NOTE[m] ? ` — ${MODEL_NOTE[m]}` : ""}</option>)}
@@ -578,7 +616,7 @@ function Models({ value, set }: { value: ModelSettings; set: (fn: (v: ModelSetti
       </div>
       <div className="desc" style={{ marginTop: 12 }}>
         Цены — за 1M токенов (вход / выход). Модели Claude работают с ключом «ИИ · Claude (Anthropic)» на экране «Ключи»;
-        расшифровка звука — всегда OpenAI, поэтому ключ OpenAI нужен в любом случае.
+        расшифровка звука — всегда OpenAI, поэтому ключ OpenAI нужен в любом случае. У Fable 5.2 размышление включено всегда.
       </div>
     </section>
   );

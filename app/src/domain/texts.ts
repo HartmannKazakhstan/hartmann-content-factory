@@ -42,6 +42,8 @@ export type TextsRequest = {
   comment: string;
   /** «Переписать ИИ»: прежние тексты — чтобы написать другой вариант. */
   previous?: Partial<Record<Platform, string>>;
+  /** Заметка, к которой привязано Видео (тикет 46): точные условия события. */
+  note?: { text: string; day: string };
 };
 
 const LANG_RULE: Record<Lang, string> = {
@@ -64,6 +66,13 @@ export function buildPrompt(r: TextsRequest): string {
   const parts: string[] = [];
   parts.push(`Расшифровка речи из видео:\n${r.transcript.trim() || "(речи в видео нет — опирайся на комментарий Оператора)"}`);
   parts.push(`Комментарий Оператора:\n${r.comment.trim() || "(нет)"}`);
+  if (r.note) {
+    const [y, m, d] = r.note.day.split("-");
+    parts.push(
+      `Заметка к этому Видео (событие ${d}.${m}.${y}):\n«${r.note.text.trim()}»\n` +
+        "Условия, цифры, сроки и партнёров бери из Заметки дословно, ничего не придумывай. Текст всё равно короткий.",
+    );
+  }
   parts.push("Напиши тексты для Площадок (по одному элементу в posts на каждую):");
   for (const p of r.platforms) {
     const lines = [`— ${p.platform} (${PLATFORM_NAMES[p.platform]}): пиши ${LANG_RULE[p.language]}.`];

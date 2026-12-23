@@ -211,6 +211,8 @@ export type VideoFull = Card & {
   approval: Approval;
   publications: Partial<Record<Platform, Pub>>;
   can: { replace: boolean; finishChoice: boolean; deleteDraft: boolean };
+  /** Заметка (тикет 46): привязанная и выбор для привязки. */
+  note?: { linked: { id: number; text: string; dayLabel: string; until: string } | null; choices: { id: number; label: string }[]; canChange: boolean };
 };
 
 /** Публикация на Площадке (тикет 30). */
@@ -362,6 +364,9 @@ export function VideoScreen({ id, go }: { id: number; go: (to: string) => void }
             <div className="fact"><small>Файл</small><div className="ln"><b>версия {file?.version ?? "—"}</b><span className="num dim">{file ? (file.deletedAt ? "удалён" : fmtSize(file.size)) : ""}</span></div></div>
           </div>
           <div className="note"><small>Комментарий {v.authorRole === "admin" ? "Админа" : "Оператора"}</small>{v.comment || <span className="dim">без комментария</span>}</div>
+          {v.note && (v.note.linked || (v.note.canChange && v.note.choices.length > 0)) && (
+            <NoteLink v={v} go={go} onDone={(linked) => { show(linked ? "Видео привязано к Заметке" : "Видео отвязано от Заметки"); reload(); }} />
+          )}
           {v.approval.reworkComment && (
             <div className="note rw"><small>{v.status === "rework" ? "На Доработке · что поправить" : "Было на Доработке"}</small>{v.approval.reworkComment}</div>
           )}
@@ -700,5 +705,58 @@ export function DecisionsCard({ items }: { items: Decision[] }) {
         ))}
       </div>
     </section>
+  );
+}
+
+/** Заметка Видео (тикет 46): привязанная — ссылкой; автор Видео или Админ может привязать или отвязать. */
+function NoteLink({ v, go, onDone }: { v: VideoFull; go: (to: string) => void; onDone: (linked: boolean) => void }) {
+  const n = v.note!;
+  const [pick, setPick] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const send = async (noteId: number) => {
+    setBusy(true);
+    setErr(null);
+    try {
+      await api(`/videos/${v.id}/note`, { noteId });
+      setPick(false);
+      onDone(noteId > 0);
+    } catch (e) {
+      setErr((e as ApiError).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="note">
+      <small>Заметка · условия из неё попадут в тексты</small>
+      {n.linked ? (
+        <>
+          <a href={`/ideas/notes/${n.linked.id}`} onClick={(e) => { e.preventDefault(); go(`/ideas/notes/${n.linked!.id}`); }}>{n.linked.text}</a>
+          <div className="sub">событие {n.linked.dayLabel} · {n.linked.until}</div>
+        </>
+      ) : (
+        <span className="dim">не привязано</span>
+      )}
+      {n.canChange && (
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8, alignItems: "center" }}>
+          {pick ? (
+            <>
+              <select aria-label="Заметка" defaultValue={n.linked?.id ?? 0} disabled={busy} onChange={(e) => void send(Number(e.target.value))}>
+                <option value={0}>Без Заметки</option>
+                {n.choices.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
+              </select>
+              <button type="button" className="btn sm" onClick={() => setPick(false)}>Отмена</button>
+            </>
+          ) : (
+            <>
+              {n.choices.length > 0 && <button type="button" className="btn sm" disabled={busy} onClick={() => setPick(true)}>{n.linked ? "Сменить" : "Привязать"}</button>}
+              {n.linked && <button type="button" className="btn sm r" disabled={busy} onClick={() => void send(0)}>Отвязать</button>}
+            </>
+          )}
+        </div>
+      )}
+      <ErrorMsg error={err} />
+    </div>
   );
 }

@@ -2,6 +2,7 @@
 import type { FastifyInstance } from "fastify";
 import type { Ctx } from "../services/context.ts";
 import { activePeople } from "../services/people.ts";
+import { claudeView } from "../services/claude-usage.ts";
 import { backupView, checkBackups, makeBackup } from "../services/backup.ts";
 import { diskInfo, getSettings, notifyPrefsView, saveNotifyPrefs, saveSettings } from "../services/settings.ts";
 import { requireAdmin, requireAuth } from "./http.ts";
@@ -11,6 +12,7 @@ export function settingsRoutes(app: FastifyInstance, ctx: Ctx) {
     admins: activePeople(ctx).filter((p) => p.role === "admin").map((p) => ({ id: p.id, name: p.display_name, telegramLinked: p.telegram_id !== null })),
     disk: diskInfo(ctx),
     backup: backupView(ctx),
+    claude: claudeView(ctx),
   });
 
   app.get("/api/settings", { preHandler: requireAdmin }, async () => ({ settings: getSettings(ctx), ...extras() }));

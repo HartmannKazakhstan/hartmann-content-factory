@@ -375,4 +375,99 @@ export const migrations: Migration[] = [
       ALTER TABLE video_files ADD COLUMN deleted_at TEXT;
     `,
   },
+  {
+    id: 11,
+    name: "Заметки, Сценарии, расходы Claude (тикет 46)",
+    sql: `
+      -- Заметка: будущее событие компании. event_date — день по Астане (ГГГГ-ММ-ДД). Видят все, правит автор или Админ.
+      CREATE TABLE notes (
+        id               INTEGER PRIMARY KEY,
+        author_id        INTEGER NOT NULL REFERENCES people (id),
+        text             TEXT NOT NULL,
+        event_date       TEXT NOT NULL,
+        language         TEXT NOT NULL DEFAULT 'ru' CHECK (language IN ('ru', 'kz')),
+        remind_days      INTEGER NOT NULL DEFAULT 5,
+        source           TEXT NOT NULL CHECK (source IN ('bot', 'panel')),
+        voice            INTEGER NOT NULL DEFAULT 0,       -- надиктована голосом
+        scenarios_stale  INTEGER NOT NULL DEFAULT 0,       -- текст или дата изменились после Сценариев
+        soon_sent_for    TEXT,                             -- «Пора снимать» отправлено для «дата:срок»
+        today_sent_for   TEXT,                             -- «в день события» отправлено для даты
+        created_at       TEXT NOT NULL,
+        updated_at       TEXT NOT NULL
+      );
+      CREATE INDEX notes_event ON notes (event_date);
+
+      -- Разобранная ботом Заметка до «Сохранить»: живёт, пока человек не нажал кнопку.
+      CREATE TABLE note_drafts (
+        id             INTEGER PRIMARY KEY,
+        person_id      INTEGER NOT NULL REFERENCES people (id) ON DELETE CASCADE,
+        text           TEXT NOT NULL,
+        event_date     TEXT,
+        language       TEXT NOT NULL DEFAULT 'ru',
+        voice          INTEGER NOT NULL DEFAULT 0,
+        awaiting_date  INTEGER NOT NULL DEFAULT 0,          -- ждём дату текстом («Изменить дату»)
+        chat_id        INTEGER NOT NULL,
+        message_id     INTEGER,
+        created_at     TEXT NOT NULL
+      );
+
+      -- Сценарий: идея ролика от ИИ. Источник — Заметка (тикет 46), позже Подборка и Наш хит (тикеты 41, 47).
+      CREATE TABLE scenarios (
+        id            INTEGER PRIMARY KEY,
+        source        TEXT NOT NULL CHECK (source IN ('note', 'digest', 'hit')),
+        note_id       INTEGER REFERENCES notes (id) ON DELETE CASCADE,
+        title         TEXT NOT NULL,
+        hook          TEXT NOT NULL,
+        shots         TEXT NOT NULL DEFAULT '[]',           -- JSON: план кадров
+        voiceover     TEXT NOT NULL DEFAULT '',
+        duration_sec  INTEGER NOT NULL DEFAULT 30,
+        platforms     TEXT NOT NULL DEFAULT '[]',           -- JSON
+        status        TEXT NOT NULL DEFAULT 'new' CHECK (status IN ('new', 'work', 'done', 'rejected')),
+        model         TEXT NOT NULL,
+        created_at    TEXT NOT NULL,
+        updated_at    TEXT NOT NULL
+      );
+      CREATE INDEX scenarios_note ON scenarios (note_id);
+
+      -- Очередь работника: написать 3 Сценария к Заметке (replace — «Переписать»: новые вместо «Новых»).
+      CREATE TABLE scenario_jobs (
+        id            INTEGER PRIMARY KEY,
+        note_id       INTEGER NOT NULL REFERENCES notes (id) ON DELETE CASCADE,
+        replace_new   INTEGER NOT NULL DEFAULT 0,
+        requested_by  INTEGER REFERENCES people (id),
+        created_at    TEXT NOT NULL,
+        started_at    TEXT,
+        done_at       TEXT,
+        error         TEXT
+      );
+
+      -- Видео к Заметке: текст Заметки — подсказка Текстам публикации.
+      ALTER TABLE videos ADD COLUMN note_id INTEGER REFERENCES notes (id) ON DELETE SET NULL;
+
+      -- Расходы Claude: каждый запрос (Потолок расходов, по умолчанию $30 в месяц).
+      CREATE TABLE ai_usage (
+        id             INTEGER PRIMARY KEY,
+        at             TEXT NOT NULL,
+        task           TEXT NOT NULL,
+        model          TEXT NOT NULL,
+        wanted_model   TEXT NOT NULL,                     -- что было выбрано (на 100 % — Sonnet вместо него)
+        input_tokens   INTEGER NOT NULL DEFAULT 0,
+        output_tokens  INTEGER NOT NULL DEFAULT 0,
+        cost_usd       REAL NOT NULL DEFAULT 0
+      );
+      CREATE INDEX ai_usage_at ON ai_usage (at);
+      -- Уведомления о Потолке: одно на 80 % и одно на 100 % в месяц.
+      CREATE TABLE ai_cap_alerts (
+        month  TEXT NOT NULL,
+        level  INTEGER NOT NULL,
+        at     TEXT NOT NULL,
+        PRIMARY KEY (month, level)
+      );
+
+      -- Модель Текстов на работающем сервере не меняется сама (умолчание стало Claude): только Админ в «Модели ИИ».
+      INSERT INTO settings (key, value, updated_at, updated_by)
+        SELECT 'models', '{"texts":"gpt-6-luna"}', datetime('now'), 'обновление (тикет 46)'
+        WHERE EXISTS (SELECT 1 FROM people) AND NOT EXISTS (SELECT 1 FROM settings WHERE key = 'models');
+    `,
+  },
 ];

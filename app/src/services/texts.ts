@@ -23,6 +23,7 @@ import { PLATFORMS, type Platform } from "../domain/types.ts";
 import { moveVideo, statusAfterTexts } from "../domain/video.ts";
 import { schedulePublications, textLocked } from "./publications.ts";
 import { TRANSCRIBE_MAX_BYTES, transcribe, writeTexts } from "./ai.ts";
+import { noteForVideo } from "./notes.ts";
 import { audit } from "./audit.ts";
 import { iso, type Ctx } from "./context.ts";
 import { UserError, actorOf, getPerson, notifyAdmins, type PersonRow } from "./people.ts";
@@ -136,6 +137,7 @@ async function runJob(ctx: Ctx, job: JobRow): Promise<void> {
       fixedHashtags: settings[p].hashtags,
       signature: settings[p].signature,
     })),
+    note: noteForVideo(ctx, v.id) ?? undefined,
     previous: job.rewrite ? Object.fromEntries(targets.flatMap((p) => (old.get(p) ? [[p, old.get(p)!.body]] : []))) : undefined,
   };
   const result = await writeTexts(ctx, models.texts, req);

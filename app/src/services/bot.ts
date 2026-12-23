@@ -3,6 +3,7 @@ import { audit } from "./audit.ts";
 import type { Ctx } from "./context.ts";
 import { handleBotCallback, handleBotFile, handleBotText, videoFileOf } from "./intake-bot.ts";
 import { handleBotStart } from "./people.ts";
+import { handleBotVoice, handleNoteCallback, handleNoteText, voiceOf } from "./notes-bot.ts";
 import { finishSetupIfDone } from "./setup.ts";
 import type { TgUpdate } from "./telegram.ts";
 
@@ -12,7 +13,9 @@ import type { TgUpdate } from "./telegram.ts";
  */
 export async function handleUpdate(ctx: Ctx, u: TgUpdate, onBackground?: (p: Promise<void>) => void): Promise<void> {
   if (u.callback_query) {
-    if (u.callback_query.message?.chat.type === "private" || !u.callback_query.message) await handleBotCallback(ctx, u.callback_query);
+    if (u.callback_query.message?.chat.type === "private" || !u.callback_query.message) {
+      if (!(await handleNoteCallback(ctx, u.callback_query))) await handleBotCallback(ctx, u.callback_query);
+    }
     return;
   }
   const m = u.message;
@@ -23,9 +26,18 @@ export async function handleUpdate(ctx: Ctx, u: TgUpdate, onBackground?: (p: Pro
     if (onBackground) return onBackground(job);
     return job;
   }
+  // Голосовое — Заметка (тикет 46): расшифровка идёт секунды, не задерживаем остальные сообщения.
+  const voice = voiceOf(m);
+  if (voice) {
+    const job = handleBotVoice(ctx, m, voice);
+    if (onBackground) return onBackground(job);
+    return job;
+  }
   if (!m.text) return;
   const text = m.text.trim();
+  // Сначала Видео (комментарий, дата выхода), потом Заметки (ответ на «Изменить дату» или новая Заметка).
   if (!text.startsWith("/") && (await handleBotText(ctx, m))) return;
+  if (!text.startsWith("/") && (await handleNoteText(ctx, m))) return;
   let payload = "";
   if (text.startsWith("/start")) payload = text.slice(6).trim();
   else if (text.startsWith("/reset")) payload = "reset";

@@ -1,7 +1,7 @@
 ---
 type: task
 status: open
-assignee:
+assignee: claude-session-46
 blocked_by: []
 ---
 # Заметки: события компании, Сценарии Claude, напоминания; Claude в «Моделях ИИ»

@@ -93,7 +93,7 @@ describe("критерии 1 и 3: вкладки сохраняют значе�
     expect(s.platforms.youtube).toMatchObject({ enabled: true, language: "ru", slots: [] });
     expect(s.report).toMatchObject({ daily: { enabled: true, time: "09:00" }, weekly: { weekday: 1 }, viralFactor: 2 });
     expect(s.ideas).toMatchObject({ everyDays: 3, time: "10:00", freshDays: 7, minViews: 10000 });
-    expect(s.models).toEqual({ transcribe: "gpt-transcribe", texts: "gpt-6-luna", report: "gpt-6-luna", ideas: "gpt-6.2-sol" });
+    expect(s.models).toEqual({ transcribe: "gpt-transcribe", texts: "claude-opus-5-6", report: "claude-opus-5-6", ideas: "claude-fable-5-2", scenarios: "claude-fable-5-2", notes: "claude-sonnet-5-6", claudeCapUsd: 30 });
     expect(s.storage).toMatchObject({ deleteAfterDays: 30, lowDiskGb: 5 });
     expect(r.json.admins).toHaveLength(1);
   });
@@ -127,7 +127,7 @@ describe("критерии 1 и 3: вкладки сохраняют значе�
     expect(j).toContain("Настройки · Instagram — включена: вкл → выкл");
     expect(j).toContain("Настройки · Instagram — Слоты: нет → 12:00 19:00");
     expect(j).toContain("Настройки · Недельный Отчёт — день: Понедельник → Вторник");
-    expect(j).toContain("Настройки · Модель: Тексты публикации: gpt-6-luna → gpt-6.2-sol");
+    expect(j).toContain("Настройки · Модель: Тексты публикации: claude-opus-5-6 → gpt-6.2-sol");
     expect(j).toContain("Настройки · Куда присылать копии: первому Админу → Тимур");
     expect(j.some((l) => l.startsWith("Настройки · Тема «ECU tuning»: нет → добавлена"))).toBe(true);
     expect(j).toHaveLength(save.json.changes);
@@ -145,7 +145,7 @@ describe("критерии 1 и 3: вкладки сохраняют значе�
     const r = await admin.post("/api/settings", { settings: s });
     expect(r.status).toBe(400);
     expect(r.json.message).toMatch(/Дневной Отчёт/);
-    expect((await admin.get("/api/settings")).json.settings.models.texts).toBe("gpt-6-luna");
+    expect((await admin.get("/api/settings")).json.settings.models.texts).toBe("claude-opus-5-6");
     expect(journal(t).filter((e) => e.action === "settings")).toHaveLength(0);
   });
 
@@ -218,7 +218,7 @@ describe("критерии 2 и 4: Режим публикации; Операт
     const mine = await op.get("/api/me/notify");
     expect(mine.status).toBe(200);
     const ids = mine.json.events.map((e: { id: string }) => e.id);
-    expect(ids).toEqual(["texts_ready", "decision", "published", "errors"]);
+    expect(ids).toEqual(["texts_ready", "decision", "published", "errors", "note_soon"]);
     expect((await op.post("/api/me/notify", { prefs: { published: false } })).status).toBe(200);
     expect((await op.post("/api/me/notify", { prefs: { server: false } })).status).toBe(400); // событие Админа
   });

@@ -13,6 +13,7 @@ import { ApprovalScreen } from "./screens/approval.tsx";
 import { CalendarScreen } from "./screens/calendar.tsx";
 import { Settings } from "./screens/settings.tsx";
 import { Shell } from "./screens/shell.tsx";
+import { IdeasScreen } from "./screens/ideas.tsx";
 
 const PUBLIC = ["/login", "/reset", "/welcome", "/setup", "/dev/telegram"];
 
@@ -63,6 +64,7 @@ function App() {
     screen = <ApprovalScreen id={m ? Number(m[1]) : null} go={go} onChanged={loadMe} />;
   }
   else if (path === "/calendar") screen = <CalendarScreen me={me.person} go={go} />;
+  else if (path === "/ideas" || /^\/ideas\/notes\/\d+$/.test(path)) screen = <IdeasScreen me={me.person} path={path} go={go} />;
   else if (path.startsWith("/sessions")) screen = <Sessions />;
   else if (admin && path.startsWith("/keys")) screen = <Keys />;
   else if (admin && path.startsWith("/journal")) screen = <Journal />;

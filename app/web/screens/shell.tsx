@@ -13,6 +13,7 @@ export function menuFor(p: Person, unread: number, queue = 0): { side: Item[]; t
     const side: Item[] = [
       { to: "/", title: "Мои Видео", icon: icons.videos },
       { to: "/calendar", title: "Календарь", icon: icons.calendar },
+      { to: "/ideas", title: "Идеи", icon: icons.ideas },
       bell,
       sessions,
     ];
@@ -23,7 +24,7 @@ export function menuFor(p: Person, unread: number, queue = 0): { side: Item[]; t
   const calendar: Item = { to: "/calendar", title: "Календарь", icon: icons.calendar };
   const reports: Item = { to: "/reports", title: "Отчёты", icon: icons.reports };
   const rest: Item[] = [
-    { to: "/ideas", title: "Подборки", icon: icons.ideas },
+    { to: "/ideas", title: "Идеи", icon: icons.ideas },
     bell,
     { to: "/settings", title: "Настройки", icon: icons.settings },
     { to: "/keys", title: "Ключи", icon: icons.keys },

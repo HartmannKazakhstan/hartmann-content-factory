@@ -112,6 +112,8 @@ describe("Тексты публикации", () => {
     app = await makeApp(t);
     admin = await installAdmin(t, app);
     erzhan = await addOperator(t, app, admin);
+    // Эти проверки — про путь OpenAI (тикет 28); с тикета 46 по умолчанию Тексты пишет Claude Opus 5.6.
+    t.db.prepare("INSERT INTO settings (key, value, updated_at) VALUES ('models', ?, '2026-01-01') ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(JSON.stringify({ texts: "gpt-6-luna" }));
   });
 
   /** Видео с выбором — как из панели или бота после «Готово». */

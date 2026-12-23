@@ -1,6 +1,7 @@
 // Видео (тикет 27): загрузка по tus, новое Видео из панели, доска, архив, карточка, замена файла, просмотр файла.
 import fs from "node:fs";
 import type { FastifyInstance } from "fastify";
+import { getNote, linkVideo, videoNoteView } from "../services/notes.ts";
 import { IntakeError, MB, PLATFORM_MAX_MB, normalizeChoice } from "../domain/intake.ts";
 import { PLATFORM_NAMES } from "../domain/settings.ts";
 import { PLATFORMS } from "../domain/types.ts";
@@ -73,9 +74,18 @@ export async function videoRoutes(app: FastifyInstance, ctx: Ctx) {
     const body = (req.body ?? {}) as any;
     const up = takeUpload(ctx, req.person!, body.uploadId);
     const choice = choiceOf(ctx, body, up.size);
-    const v = createVideo(ctx, req.person!, { source: "panel", comment: str(body.comment), file: up, choice, ip: req.ip });
+    // «К Заметке?» (тикет 46): только существующая Заметка, иначе без привязки.
+    const noteId = Number(body.noteId) > 0 && getNote(ctx, Number(body.noteId)) ? Number(body.noteId) : null;
+    const v = createVideo(ctx, req.person!, { source: "panel", comment: str(body.comment), file: up, choice, ip: req.ip, noteId });
     up.done();
     return { id: v.id };
+  });
+
+  app.post("/api/videos/:id/note", { preHandler: requireAuth }, async (req) => {
+    const id = Number((req.params as any).id);
+    const n = Number((req.body as any)?.noteId);
+    linkVideo(ctx, req.person!, id, n > 0 ? n : null, req.ip);
+    return { ok: true };
   });
 
   app.get("/api/videos/board", { preHandler: requireAuth }, async (req) => board(ctx, req.person!));
@@ -85,7 +95,10 @@ export async function videoRoutes(app: FastifyInstance, ctx: Ctx) {
     return archive(ctx, req.person!, { status: q.status, author: Number(q.author) || undefined, q: q.q, before: Number(q.before) || undefined });
   });
 
-  app.get("/api/videos/:id", { preHandler: requireAuth }, async (req) => videoView(ctx, req.person!, Number((req.params as any).id)));
+  app.get("/api/videos/:id", { preHandler: requireAuth }, async (req) => {
+    const view = videoView(ctx, req.person!, Number((req.params as any).id));
+    return { ...view, note: videoNoteView(ctx, req.person!, { id: view.id, author_id: view.authorId }) };
+  });
 
   app.post("/api/videos/:id/replace", { preHandler: requireAuth }, async (req) => {
     const id = Number((req.params as any).id);

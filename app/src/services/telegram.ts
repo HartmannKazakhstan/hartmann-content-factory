@@ -12,6 +12,9 @@ export type TgMessage = {
   caption?: string;
   video?: TgFile & { duration?: number; width?: number; height?: number };
   document?: TgFile;
+  /** Голосовое (Заметка, тикет 46) и аудиофайл. */
+  voice?: TgFile & { duration?: number };
+  audio?: TgFile & { duration?: number };
   reply_to_message?: { message_id: number };
 };
 export type TgCallback = { id: string; from: TgUser; data?: string; message?: { message_id: number; chat: { id: number; type: string } } };
@@ -254,6 +257,20 @@ export class FakeTelegram implements TelegramClient {
         caption,
         document: { file_id: file.id, file_name: file.name, file_size: file.size, mime_type: "video/mp4" },
         ...(replyTo ? { reply_to_message: { message_id: replyTo } } : {}),
+      },
+    };
+  }
+
+  /** Имитация: человек прислал голосовое (файл лежит на диске, как у локального Bot API). */
+  makeVoiceUpdate(from: TgUser, file: { id: string; path: string; duration?: number }): TgUpdate {
+    this.files.set(file.id, file.path);
+    return {
+      update_id: this.nextId++,
+      message: {
+        message_id: this.nextId,
+        chat: { id: from.id, type: "private" },
+        from,
+        voice: { file_id: file.id, mime_type: "audio/ogg", duration: file.duration ?? 6 },
       },
     };
   }

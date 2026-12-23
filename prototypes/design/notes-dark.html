@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Контент-завод — Идеи · Заметки (тёмный)</title>
+<style>
+:root{
+  --bg:#0a0a0a; --panel:#141414; --panel2:#1a1a1a; --line:#262626; --line2:#333;
+  --txt:#ededed; --dim:#8a8a8a; --dim2:#5a5a5a;
+  --lime:#d4f53c; --orange:#ff7a1a; --orange2:#ffa24d; --red:#ff4d4d; --blue:#5aa9ff;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--txt);font:13px/1.45 "Segoe UI",Inter,system-ui,sans-serif;display:flex;min-height:100vh}
+.num{font-family:"Bahnschrift","DIN Alternate","Segoe UI",sans-serif;font-variant-numeric:tabular-nums;letter-spacing:.5px}
+button{font:inherit;cursor:pointer}
+a{color:inherit;text-decoration:none}
+
+nav{width:64px;background:#0f0f0f;border-right:1px solid var(--line);display:flex;flex-direction:column;align-items:center;padding:18px 0;gap:6px;position:sticky;top:0;height:100vh;flex:none}
+.logo{width:34px;height:34px;border:2px solid var(--lime);display:grid;place-items:center;font-weight:700;color:var(--lime);font-size:13px;margin-bottom:18px}
+nav a{width:44px;height:44px;display:grid;place-items:center;color:var(--dim2);border-radius:8px;position:relative}
+nav a svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:1.7}
+nav a.on{color:var(--lime);background:#1a1c10}
+nav a.on::before{content:"";position:absolute;left:-10px;top:10px;bottom:10px;width:3px;background:var(--lime)}
+nav a .b{position:absolute;top:6px;right:6px;background:var(--orange);color:#000;font-size:9px;font-weight:700;border-radius:8px;padding:0 4px}
+
+main{flex:1;padding:32px 40px;display:flex;flex-direction:column;gap:24px;min-width:0;max-width:1440px}
+header{display:flex;align-items:flex-end;gap:10px;flex-wrap:wrap}
+h1{font-size:22px;font-weight:600;letter-spacing:.2px}
+.sub{color:var(--dim);font-size:12.5px;margin-top:6px}
+.sp{flex:1}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:24px;box-shadow:0 10px 30px rgba(0,0,0,.45)}
+.lbl{display:flex;align-items:center;gap:8px;font-size:10.5px;letter-spacing:1.4px;text-transform:uppercase;color:var(--dim)}
+.lbl i{width:7px;height:7px;background:var(--lime);display:inline-block;border-radius:1px}
+.lbl i.o{background:var(--orange)}
+
+.btn{height:36px;display:inline-flex;align-items:center;gap:7px;padding:0 14px;border-radius:8px;border:none;background:#1f1f1f;color:#cfcfcf;font-size:12.5px;font-weight:500;transition:background .15s,color .15s,filter .15s;white-space:nowrap}
+.btn:hover{background:#292929;color:#fff}
+.btn svg{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:2.2}
+.btn.p{background:linear-gradient(135deg,#e8ff6a 0%,#c4ef2e 55%,#93d41f 100%);color:#121400;font-weight:600;padding:0 16px;box-shadow:0 4px 14px rgba(180,230,40,.18),inset 0 1px 0 rgba(255,255,255,.35)}
+.btn.p:hover{filter:brightness(1.07)}
+.btn.ai{background:rgba(212,245,60,.07);color:var(--lime)}
+.btn.ai:hover{background:rgba(212,245,60,.13)}
+.btn.rec{background:rgba(255,77,77,.12);color:#ff8080}
+.btn.sm{height:32px;padding:0 12px;font-size:12px}
+.btn.ghost{background:transparent;color:var(--dim)}
+.btn.ghost:hover{color:#fff;background:#1c1c1c}
+.seg{display:inline-flex;background:#0f0f0f;border:1px solid #222;border-radius:10px;padding:3px;gap:2px}
+.seg button{background:transparent;border:none;color:var(--dim);height:30px;padding:0 16px;border-radius:7px;font-weight:500;font-size:12.5px}
+.seg button:hover{color:#fff}
+.seg button.on{background:#262626;color:var(--lime)}
+.seg button.off{color:var(--dim2)}
+.seg button em{font-style:normal;font-size:11px;color:var(--dim2);margin-left:6px}
+
+/* layout */
+.grid{display:grid;grid-template-columns:minmax(0,420px) minmax(0,1fr);gap:24px;align-items:start}
+.col{display:flex;flex-direction:column;gap:16px;min-width:0}
+
+/* new note */
+.new textarea{width:100%;min-height:76px;resize:vertical;background:#0f0f0f;border:1px solid #2a2a2a;border-radius:8px;padding:12px;color:var(--txt);font:inherit;line-height:1.5;outline:none}
+.new textarea:focus{border-color:#4a5a17}
+.new .row{display:flex;gap:8px;margin-top:12px;align-items:center;flex-wrap:wrap}
+.hint{color:var(--dim2);font-size:11.5px}
+.recbar{display:none;align-items:center;gap:10px;margin-top:12px;padding:10px 12px;border-radius:8px;background:#1c1010;border:1px solid #4a1f1f;color:#f0c8c8}
+.recbar.on{display:flex}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--red);animation:bl 1s infinite}
+@keyframes bl{50%{opacity:.25}}
+.wave{flex:1;display:flex;gap:3px;align-items:center;height:18px}
+.wave i{flex:1;background:#ff8080;border-radius:2px;opacity:.6}
+
+.confirm{display:none;margin-top:14px;background:#171a10;border:1px solid #3e4717;border-radius:10px;padding:14px}
+.confirm.on{display:block}
+.confirm small{display:block;font-size:10.5px;letter-spacing:1.2px;text-transform:uppercase;color:var(--lime);margin-bottom:6px}
+.confirm p{color:#e6efc4;line-height:1.5}
+.confirm .when{display:flex;gap:8px;align-items:center;margin-top:10px;color:#dfe9b8}
+.confirm .when b{font-size:15px}
+.confirm .row{margin-top:12px}
+
+/* list */
+.day{display:flex;align-items:center;gap:10px;margin:6px 0 2px}
+.day b{font-size:12px;font-weight:600;color:#cfcfcf}
+.day span{font-size:11.5px;color:var(--dim2)}
+.day::after{content:"";flex:1;height:1px;background:#1f1f1f}
+.note{display:grid;grid-template-columns:54px minmax(0,1fr);gap:14px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px;cursor:pointer;transition:border-color .15s}
+.note:hover{border-color:#3a3a3a}
+.note.sel{border-color:#55661c;background:#15170f}
+.dt{border-radius:8px;background:#1d1d1d;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:6px 0;height:58px}
+.dt b{font-size:20px;font-weight:600;line-height:1}
+.dt small{font-size:10px;color:var(--dim);text-transform:uppercase;letter-spacing:1px;margin-top:4px}
+.dt.soon{background:rgba(255,122,26,.12)}.dt.soon b{color:var(--orange2)}
+.dt.today{background:rgba(212,245,60,.12)}.dt.today b{color:var(--lime)}
+.note .t{font-weight:500;line-height:1.4;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.note .m{display:flex;flex-wrap:wrap;gap:6px 12px;margin-top:8px;color:var(--dim);font-size:11.5px}
+.note .m em{font-style:normal}
+.in{color:var(--orange2)}
+.in.l{color:var(--lime)}
+.in.d{color:var(--dim)}
+.tag{font-size:11px;padding:3px 8px;border-radius:6px;background:#222;color:var(--dim);white-space:nowrap}
+.tag.lime{background:rgba(212,245,60,.08);color:var(--lime)}
+.tag.or{background:rgba(255,122,26,.1);color:var(--orange2)}
+
+/* detail */
+.dh{display:flex;align-items:flex-start;gap:12px;flex-wrap:wrap}
+.dh .bigdt{width:72px}
+.dh .bigdt .dt{height:72px}
+.dh .bigdt .dt b{font-size:26px}
+.dtext{font-size:15.5px;line-height:1.5;font-weight:500;flex:1;min-width:220px}
+.facts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin-top:20px;padding-top:18px;border-top:1px solid #1f1f1f}
+.facts small{display:block;font-size:10.5px;letter-spacing:1.2px;text-transform:uppercase;color:var(--dim)}
+.facts b{display:block;margin-top:6px;font-weight:500}
+.step{display:inline-flex;align-items:center;gap:0;background:#0f0f0f;border:1px solid #2a2a2a;border-radius:7px;margin-top:4px}
+.step button{width:26px;height:26px;border:none;background:transparent;color:var(--dim)}
+.step button:hover{color:#fff}
+.step span{min-width:24px;text-align:center}
+.ask{display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:#1c1712;border:1px solid #4a3418;border-radius:10px;padding:12px 16px;color:#e6d3bd;margin-top:18px}
+.ask svg{width:16px;height:16px;stroke:var(--orange2);fill:none;stroke-width:2;flex:none}
+
+.vids{display:flex;flex-direction:column;gap:8px;margin-top:12px}
+.vrow{display:flex;align-items:center;gap:12px;padding:10px 12px;background:var(--panel2);border:1px solid var(--line);border-radius:10px}
+.vrow .th{width:34px;height:48px;border-radius:6px;background:linear-gradient(160deg,#2e2e2e,#151515);flex:none}
+.vrow b{display:block;font-weight:500}
+.vrow small{color:var(--dim);font-size:11.5px}
+.st{display:inline-flex;align-items:center;gap:6px;font-size:11.5px}
+.st::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.none{color:var(--dim2);font-size:12.5px;padding:14px 16px;border:1px dashed #2a2a2a;border-radius:10px}
+
+/* scenarios (как в Подборке) */
+.ideas{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-top:14px}
+.idea{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:18px;display:flex;flex-direction:column;gap:12px}
+.idea.work{border-color:#4a3418}
+.ih{display:flex;align-items:flex-start;gap:10px}
+.ih .n{width:26px;height:26px;border-radius:8px;background:linear-gradient(135deg,#e8ff6a,#a8e02a);color:#111;font-weight:700;display:grid;place-items:center;flex:none}
+.ih b{font-size:14px;font-weight:600;line-height:1.35}
+.hook{background:#171a10;border:1px solid #3e4717;border-radius:8px;padding:10px 12px;color:#dfe9b8;line-height:1.5}
+.hook small,.shot small{display:block;font-size:10.5px;letter-spacing:1.2px;text-transform:uppercase;color:var(--lime);margin-bottom:4px}
+.shot small{color:var(--dim)}
+.shot ol{padding-left:18px;color:#d0d0d0;line-height:1.6}
+.shot p{color:#d0d0d0;line-height:1.55}
+.meta{display:flex;flex-wrap:wrap;gap:6px}
+.status{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border-radius:7px;font-size:12px;font-weight:500;border:none}
+.status::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.s-new{background:rgba(212,245,60,.1);color:var(--lime)}
+.s-work{background:rgba(255,122,26,.12);color:var(--orange2)}
+.s-done{background:rgba(90,169,255,.12);color:var(--blue)}
+.s-no{background:#222;color:var(--dim)}
+.ia{display:flex;gap:8px;align-items:center;margin-top:auto;padding-top:12px;border-top:1px solid #1f1f1f}
+.gen{display:flex;align-items:center;gap:10px;color:var(--dim);margin-top:14px;padding:14px 16px;border:1px dashed #2a2a2a;border-radius:10px}
+.spin{width:14px;height:14px;border:2px solid #333;border-top-color:var(--lime);border-radius:50%;animation:sp 1s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+
+/* phones */
+.phones{margin-top:8px}
+.prow{display:flex;gap:32px;justify-content:center;flex-wrap:wrap;margin-top:18px}
+.cap{text-align:center;color:var(--dim);font-size:11px;letter-spacing:1.3px;text-transform:uppercase;margin-bottom:12px}
+.cap b{color:var(--lime);font-weight:600}
+.ph{width:300px;height:640px;border-radius:38px;background:var(--bg);border:8px solid #1d1d1d;box-shadow:0 0 0 1px #2c2c2c,0 30px 60px rgba(0,0,0,.7);position:relative;overflow:hidden;display:flex;flex-direction:column}
+.sb{height:30px;display:flex;align-items:center;justify-content:space-between;padding:0 22px;font-size:11px;font-weight:600;flex:none}
+.sb::after{content:"";position:absolute;left:50%;top:7px;width:80px;height:20px;margin-left:-40px;background:#000;border-radius:12px}
+.hd{display:flex;align-items:center;gap:8px;padding:8px 16px 12px;flex:none}
+.hd h2{font-size:17px;font-weight:600}
+.hd .back{width:30px;height:30px;border-radius:8px;background:#1c1c1c;display:grid;place-items:center;color:#ccc;font-size:15px}
+.bd{flex:1;overflow:hidden;padding:0 14px;display:flex;flex-direction:column;gap:10px}
+.chips{display:flex;gap:6px;overflow:hidden}
+.chip{height:28px;padding:0 9px;flex:none;border-radius:7px;background:#1a1a1a;color:var(--dim);display:flex;align-items:center;gap:5px;font-size:11.5px;white-space:nowrap;border:none}
+.chip.on{background:#1f2410;color:var(--lime)}
+.pn{display:flex;gap:10px;padding:10px;background:var(--panel);border:1px solid var(--line);border-radius:10px}
+.pn .dt{width:44px;height:48px;flex:none}
+.pn .dt b{font-size:16px}
+.pn b.t{display:block;font-size:12px;font-weight:500;line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.pn small{display:block;color:var(--dim);font-size:10.5px;margin-top:4px}
+.dock{padding:12px 14px 22px;border-top:1px solid var(--line);background:#0f0f0f;display:flex;gap:8px;flex:none}
+.dock .btn{flex:1;justify-content:center;height:38px}
+.pidea{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px;font-size:12px}
+.pidea b{display:block;font-weight:600;margin-bottom:6px}
+.pidea .hook{padding:8px 10px;font-size:11.5px}
+.pidea .ia{padding-top:8px;margin-top:8px}
+/* bot */
+.tg{background:#0e1621}
+.tg .hd{background:#17212b;padding-top:10px}
+.tg .bd{padding:12px 10px;gap:8px;background:#0e1621}
+.msg{max-width:84%;padding:8px 10px;border-radius:12px;font-size:12px;line-height:1.45}
+.msg.me{align-self:flex-end;background:#2b5278;border-bottom-right-radius:4px}
+.msg.bot{align-self:flex-start;background:#182533;border-bottom-left-radius:4px}
+.msg .voice{display:flex;align-items:center;gap:8px}
+.msg .voice i{width:26px;height:26px;border-radius:50%;background:#5aa9ff;display:grid;place-items:center;font-style:normal;color:#0e1621;font-size:10px}
+.msg .voice span{flex:1;height:14px;background:repeating-linear-gradient(90deg,#9cc6ef 0 2px,transparent 2px 4px);opacity:.7;border-radius:2px}
+.kb{display:grid;grid-template-columns:1fr 1fr;gap:4px;align-self:flex-start;width:84%}
+.kb span{background:#1e2c3a;border-radius:8px;text-align:center;padding:7px 4px;font-size:11.5px;color:#cfe3f7}
+.kb span.w{grid-column:1/-1}
+
+.legend{color:var(--dim);font-size:12px;line-height:1.6}
+.legend b{color:#cfcfcf;font-weight:500}
+
+/* narrow */
+@media (max-width:1100px){.grid{grid-template-columns:minmax(0,1fr)}.ideas{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:900px){nav{display:none}main{padding:20px 16px;gap:16px}.card{padding:16px}.facts{grid-template-columns:repeat(2,minmax(0,1fr))}.seg{overflow-x:auto;max-width:100%}}
+</style>
+</head>
+<body>
+<nav>
+  <div class="logo">HK</div>
+  <a title="Видео" href="panel-dark.html"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="5" height="16"/><rect x="10" y="4" width="5" height="10"/><rect x="17" y="4" width="4" height="13"/></svg></a>
+  <a title="Одобрение" href="approval-dark.html"><svg viewBox="0 0 24 24"><path d="M4 12l5 5L20 6"/></svg><span class="b">3</span></a>
+  <a title="Календарь" href="calendar-dark.html"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16"/><path d="M3 10h18M8 3v4M16 3v4"/></svg></a>
+  <a title="Отчёты" href="reports-dark.html"><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg></a>
+  <a class="on" title="Идеи"><svg viewBox="0 0 24 24"><path d="M9 18h6M10 21h4M12 3a6 6 0 00-4 10.5c.7.7 1 1.5 1 2.5h6c0-1 .3-1.8 1-2.5A6 6 0 0012 3z"/></svg></a>
+  <a title="Уведомления" href="notifications-dark.html"><svg viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 1112 0v5l2 2H4zM10 21h4"/></svg><span class="b">2</span></a>
+  <a title="Настройки" href="settings-dark.html"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/></svg></a>
+</nav>
+
+<main>
+  <header>
+    <div><h1>Идеи</h1><div class="sub">Заметки о будущих событиях компании — к каждой ИИ пишет 3 Сценария и напоминает «Пора снимать»</div></div>
+    <div class="sp"></div>
+    <div class="seg" title="Оператор видит только «Заметки»">
+      <button class="on">Заметки</button>
+      <button class="off">Подборки<em>скоро</em></button>
+      <button class="off">Наши хиты<em>скоро</em></button>
+      <button class="off">Все идеи<em>скоро</em></button>
+    </div>
+  </header>
+
+  <div class="grid">
+    <!-- левая колонка: новая Заметка и список -->
+    <div class="col">
+      <section class="card new">
+        <div class="lbl"><i></i>+ Заметка</div>
+        <textarea id="nt" style="margin-top:12px" placeholder="Что будет и когда? Например: через неделю рассрочка 0-0-24 на всё оборудование от Kaspi Банка"></textarea>
+        <div class="recbar" id="rb"><span class="dot"></span><span class="num" id="rt">0:04</span><div class="wave" id="wv"></div><button class="btn sm" id="stop">Готово</button></div>
+        <div class="row">
+          <button class="btn" id="mic">🎤 Надиктовать</button>
+          <span class="sp"></span>
+          <button class="btn p" id="parse">Разобрать</button>
+        </div>
+        <div class="hint" style="margin-top:10px">Голос — по-русски или по-казахски; запись удаляется сразу после расшифровки.</div>
+
+        <div class="confirm" id="cf">
+          <small>Заметка · проверь</small>
+          <p>Рассрочка 0-0-24 на всё оборудование от Kaspi Банка.</p>
+          <div class="when"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="16"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>событие <b class="num">30.12</b> · вт · <span class="in">через 7 дней</span></div>
+          <div class="row">
+            <button class="btn p sm" id="save">Сохранить</button>
+            <button class="btn sm">Изменить дату</button>
+            <button class="btn ghost sm" id="cancel">Отмена</button>
+          </div>
+        </div>
+      </section>
+
+      <div style="display:flex;align-items:center;gap:10px">
+        <div class="seg" id="tabs"><button class="on">Впереди <span class="num" style="color:var(--dim2)">4</span></button><button>Архив</button></div>
+        <span class="sp"></span>
+        <span class="hint">видят все · правит автор или Админ</span>
+      </div>
+
+      <div id="ahead" class="col" style="gap:10px">
+        <div class="day"><b>Эта неделя</b></div>
+        <div class="note" data-k="0">
+          <div class="dt today"><b class="num">24</b><small>дек</small></div>
+          <div><div class="t">Приехала партия сканеров Launch X431 PRO5 — 12 штук, цена 890 000 ₸</div>
+            <div class="m"><em class="in l">завтра</em><em>Тимур</em><em>🎬 3 сценария</em><em>📹 нет Видео</em></div></div>
+        </div>
+        <div class="day"><b>Следующая неделя</b></div>
+        <div class="note sel" data-k="1">
+          <div class="dt soon"><b class="num">30</b><small>дек</small></div>
+          <div><div class="t">Рассрочка 0-0-24 на всё оборудование от Kaspi Банка</div>
+            <div class="m"><em class="in">через 7 дней</em><em>Айдос · Оператор</em><em>🎬 3 сценария</em><em>📹 1 Видео</em></div></div>
+        </div>
+        <div class="day"><b>Январь</b></div>
+        <div class="note" data-k="2">
+          <div class="dt"><b class="num">15</b><small>янв</small></div>
+          <div><div class="t">Бесплатный семинар по чип-тюнингу в Астане, офис на Кенесары 40, начало в 11:00</div>
+            <div class="m"><em class="in d">через 23 дня</em><em>Тимур</em><em>🎬 6 сценариев</em><em>📹 нет Видео</em></div></div>
+        </div>
+        <div class="note" data-k="3">
+          <div class="dt"><b class="num">28</b><small>янв</small></div>
+          <div><div class="t">Қаңтардың соңында жаңа стенд келеді — Hartmann диностенді</div>
+            <div class="m"><em class="in d">через 36 дней</em><em>Айдос · Оператор</em><em class="tag">KZ</em><em>🎬 3 сценария</em></div></div>
+        </div>
+      </div>
+
+      <div id="arch" class="col" style="gap:10px;display:none">
+        <div class="day"><b>Декабрь</b><span>прошли</span></div>
+        <div class="note"><div class="dt"><b class="num">20</b><small>дек</small></div><div><div class="t">Скидка 10 % на подъёмники до конца недели</div><div class="m"><em class="in d">прошла</em><em>Тимур</em><em>📹 2 Видео</em><em class="tag lime">хранится всегда</em></div></div></div>
+        <div class="note"><div class="dt"><b class="num">12</b><small>дек</small></div><div><div class="t">Выставка «Автомеханика» в Алматы, стенд B14</div><div class="m"><em class="in d">прошла</em><em>Тимур</em><em>📹 нет Видео</em><em class="tag">удалится 12.12.2027</em></div></div></div>
+      </div>
+    </div>
+
+    <!-- правая колонка: карточка Заметки -->
+    <div class="col">
+      <section class="card">
+        <div class="dh">
+          <div class="bigdt"><div class="dt soon"><b class="num">30</b><small>дек · вт</small></div></div>
+          <div class="dtext" contenteditable="true" spellcheck="false">Рассрочка 0-0-24 на всё оборудование от Kaspi Банка. Без первоначального взноса, оформление прямо в магазине на Кенесары 40.</div>
+          <div style="display:flex;gap:8px"><button class="btn sm"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>Изменить</button><button class="btn ghost sm" title="Удалить">✕</button></div>
+        </div>
+        <div class="facts">
+          <div><small>Событие</small><b class="num">30.12.2026 · <span class="in">через 7 дней</span></b></div>
+          <div><small>Напомнить за</small><div class="step"><button>−</button><span class="num" id="nd">5</span><button>+</button></div> <span class="hint">дн. в 10:00 · 25.12</span></div>
+          <div><small>Автор</small><b>Айдос · Оператор</b></div>
+          <div><small>Язык</small><b>RU</b></div>
+        </div>
+        <div class="ask"><svg viewBox="0 0 24 24"><path d="M12 9v4M12 17h.01M10.3 3.9L2 18a2 2 0 001.7 3h16.6a2 2 0 001.7-3L13.7 3.9a2 2 0 00-3.4 0z"/></svg>Текст Заметки изменился — переписать Сценарии под него?<span class="sp"></span><button class="btn ai sm">Переписать</button><button class="btn ghost sm">Оставить</button></div>
+      </section>
+
+      <section class="card">
+        <div style="display:flex;align-items:center;gap:10px"><div class="lbl"><i class="o"></i>📹 Видео к Заметке</div><span class="sp"></span><button class="btn sm"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Привязать Видео</button></div>
+        <div class="vids">
+          <div class="vrow"><div class="th"></div><div style="flex:1;min-width:0"><b>Kaspi рассрочка — сканеры в зале</b><small>Айдос · 23.12 · текст Заметки — подсказка Текстам публикации</small></div><span class="st" style="color:var(--orange2)">Ждёт Одобрения</span><button class="btn ghost sm" title="Отвязать">Отвязать</button></div>
+        </div>
+        <div class="hint" style="margin-top:10px">Без привязанного Видео в день события утром придёт: «Сегодня рассрочка — Видео уже есть?»</div>
+      </section>
+
+      <section class="card">
+        <div style="display:flex;align-items:center"><div class="lbl"><i></i>🎬 Сценарии · Claude Fable 5.2</div><span class="sp"></span><button class="btn ai sm" id="more"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Ещё сценарии</button></div>
+        <div class="ideas">
+          <div class="idea work">
+            <div class="ih"><span class="n num">1</span><b>«0-0-24: сколько платить в месяц за сканер»</b></div>
+            <div class="hook"><small>Зацепка · первые 3 секунды</small>Ценник 890 000 ₸ зачёркивается → «37 083 ₸ в месяц, 0 переплаты».</div>
+            <div class="shot"><small>Что снимать</small><ol><li>Сканер на витрине, ценник крупно</li><li>Калькулятор: 890 000 ÷ 24</li><li>Мастер забирает прибор, Kaspi QR</li></ol></div>
+            <div class="shot"><small>Текст за кадром</small><p>«Рассрочка 0-0-24 на всё оборудование от Kaspi Банка. Без первоначального взноса».</p></div>
+            <div class="meta"><span class="tag">≈ 25 с</span><span class="tag">TikTok · Reels · Shorts</span></div>
+            <div class="ia"><button class="status s-work">В работе</button><span class="sp"></span><button class="btn sm"><svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V4H4v12h4"/></svg>Скопировать</button></div>
+          </div>
+          <div class="idea">
+            <div class="ih"><span class="n num">2</span><b>Открыть пост диагностики без вложений</b></div>
+            <div class="hook"><small>Зацепка · первые 3 секунды</small>«Пустой бокс. Ноль тенге сегодня». Резкий свет — бокс уже с оборудованием.</div>
+            <div class="shot"><small>Что снимать</small><ol><li>Пустой бокс, мастер с телефоном</li><li>Оборудование появляется по одному</li><li>Плашка «0-0-24 · Kaspi Банк»</li></ol></div>
+            <div class="shot"><small>Текст за кадром</small><p>«Всё оборудование — в рассрочку 0-0-24 от Kaspi Банка».</p></div>
+            <div class="meta"><span class="tag">≈ 40 с</span><span class="tag">Reels · TikTok</span></div>
+            <div class="ia"><button class="status s-new">Новая</button><span class="sp"></span><button class="btn sm"><svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V4H4v12h4"/></svg>Скопировать</button></div>
+          </div>
+          <div class="idea">
+            <div class="ih"><span class="n num">3</span><b>Вопрос клиента: «А подъёмник тоже?»</b></div>
+            <div class="hook"><small>Зацепка · первые 3 секунды</small>Клиент на камеру: «А подъёмник в рассрочку можно?» Продавец: «На всё».</div>
+            <div class="shot"><small>Что снимать</small><ol><li>Диалог у подъёмника</li><li>Быстрый обход зала: стенд, сканер, компрессор</li><li>Финал: «до 30.12 — 0-0-24»</li></ol></div>
+            <div class="shot"><small>Текст за кадром</small><p>«На всё оборудование. 0-0-24 от Kaspi Банка».</p></div>
+            <div class="meta"><span class="tag">≈ 30 с</span><span class="tag">TikTok · Reels</span></div>
+            <div class="ia"><button class="status s-new">Новая</button><span class="sp"></span><button class="btn sm"><svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V4H4v12h4"/></svg>Скопировать</button></div>
+          </div>
+        </div>
+        <div class="gen" id="gen" style="display:none"><span class="spin"></span>ИИ пишет ещё 3 Сценария — обычно минута-две. «Не подходит» учтён.</div>
+      </section>
+    </div>
+  </div>
+
+  <!-- телефон -->
+  <section class="phones">
+    <div class="lbl"><i></i>На телефоне · панель и бот</div>
+    <div class="prow">
+      <div>
+        <div class="cap"><b>Идеи</b> · список Заметок</div>
+        <div class="ph">
+          <div class="sb"><span class="num">10:24</span><span>●●● 5G</span></div>
+          <div class="hd"><h2>Идеи</h2><span class="sp"></span></div>
+          <div class="bd">
+            <div class="chips"><span class="chip on">Впереди 4</span><span class="chip">Архив</span></div>
+            <div class="pn"><div class="dt today"><b class="num">24</b><small>дек</small></div><div><b class="t">Приехала партия сканеров Launch X431 PRO5 — 12 штук</b><small><span class="in l">завтра</span> · 🎬 3 · 📹 —</small></div></div>
+            <div class="pn" style="border-color:#55661c"><div class="dt soon"><b class="num">30</b><small>дек</small></div><div><b class="t">Рассрочка 0-0-24 на всё оборудование от Kaspi Банка</b><small><span class="in">через 7 дней</span> · 🎬 3 · 📹 1</small></div></div>
+            <div class="pn"><div class="dt"><b class="num">15</b><small>янв</small></div><div><b class="t">Бесплатный семинар по чип-тюнингу в Астане</b><small>через 23 дня · 🎬 6 · 📹 —</small></div></div>
+            <div class="pn"><div class="dt"><b class="num">28</b><small>янв</small></div><div><b class="t">Қаңтардың соңында жаңа стенд келеді</b><small>через 36 дней · KZ · 🎬 3</small></div></div>
+          </div>
+          <div class="dock"><button class="btn">🎤 Надиктовать</button><button class="btn p">+ Заметка</button></div>
+        </div>
+      </div>
+
+      <div>
+        <div class="cap"><b>Заметка</b> · Сценарии</div>
+        <div class="ph">
+          <div class="sb"><span class="num">10:25</span><span>●●● 5G</span></div>
+          <div class="hd"><span class="back">‹</span><h2>30.12 · вт</h2><span class="sp"></span><span class="in" style="font-size:11.5px">через 7 дней</span></div>
+          <div class="bd">
+            <div style="font-size:13.5px;font-weight:500;line-height:1.45">Рассрочка 0-0-24 на всё оборудование от Kaspi Банка. Без первоначального взноса.</div>
+            <div class="chips"><span class="chip">⏰ за 5 дн.</span><span class="chip">Айдос</span><span class="chip">📹 1 Видео</span></div>
+            <div class="lbl" style="margin-top:4px"><i></i>Сценарии</div>
+            <div class="pidea"><b>1 · «0-0-24: сколько платить в месяц»</b><div class="hook">890 000 ₸ → «37 083 ₸ в месяц, 0 переплаты».</div><div class="ia"><button class="status s-work">В работе</button><span class="sp"></span><button class="btn sm">Скопировать</button></div></div>
+            <div class="pidea"><b>2 · Пост диагностики без вложений</b><div class="hook">«Пустой бокс. Ноль тенге сегодня».</div><div class="ia"><button class="status s-new">Новая</button><span class="sp"></span><button class="btn sm">Скопировать</button></div></div>
+          </div>
+          <div class="dock"><button class="btn ai">+ Ещё сценарии</button><button class="btn">Изменить</button></div>
+        </div>
+      </div>
+
+      <div>
+        <div class="cap"><b>Бот</b> · голосом</div>
+        <div class="ph tg">
+          <div class="sb"><span class="num">10:21</span><span>●●● 5G</span></div>
+          <div class="hd"><span class="back">‹</span><h2 style="font-size:15px">Контент-завод</h2></div>
+          <div class="bd">
+            <div class="msg me"><div class="voice"><i>▶</i><span></span><small class="num">0:06</small></div></div>
+            <div class="msg bot">📝 Заметка: <b>рассрочка 0-0-24 на всё оборудование от Kaspi Банка</b><br>📅 Событие: <b>30.12</b>, вт (через 7 дней)<br>⏰ Напомню 25.12 в 10:00</div>
+            <div class="kb"><span>✅ Сохранить</span><span>📅 Изменить дату</span><span class="w">Отмена</span></div>
+            <div class="msg bot">Сохранено. Сценарии пишу — пришлю ссылку через минуту-две.</div>
+            <div class="msg me">📹 видео.mp4 · 48 МБ</div>
+            <div class="msg bot">К Заметке?</div>
+            <div class="kb"><span class="w">30.12 · Рассрочка 0-0-24</span><span class="w">24.12 · Партия сканеров</span><span class="w">Без Заметки</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="card legend">
+    <div class="lbl" style="margin-bottom:10px"><i class="o"></i>Как это работает</div>
+    <b>Напоминания.</b> «Пора снимать» — за N дней (5) в 10:00 автору и всем Админам; если событие ближе — сразу вместе со Сценариями. В день события утром — «Видео уже есть?», если Видео не привязано. Уведомление «Скоро событие из Заметки», в Telegram по галочке (по умолчанию вкл).<br>
+    <b>Статусы.</b> «Впереди» → «Прошла» на следующий день после события → вкладка «Архив». Хранится 1 год; с привязанным Видео — всегда.<br>
+    <b>Оператор</b> видит в «Идеях» только «Заметки», правит свои; Админ правит любые.
+  </section>
+</main>
+<script>
+const S=[['s-new','Новая'],['s-work','В работе'],['s-done','Снято'],['s-no','Не подходит']];
+document.querySelectorAll('.status').forEach(b=>b.onclick=()=>{let i=S.findIndex(s=>b.classList.contains(s[0]));b.classList.remove(S[i][0]);i=(i+1)%4;b.classList.add(S[i][0]);b.textContent=S[i][1];const c=b.closest('.idea');if(c)c.classList.toggle('work',i===1)});
+const tabs=document.getElementById('tabs');tabs.addEventListener('click',e=>{const t=e.target.closest('button');if(!t)return;tabs.querySelectorAll('button').forEach(b=>b.classList.remove('on'));t.classList.add('on');const a=t===tabs.firstElementChild;document.getElementById('ahead').style.display=a?'flex':'none';document.getElementById('arch').style.display=a?'none':'flex'});
+document.querySelectorAll('#ahead .note').forEach(n=>n.onclick=()=>{document.querySelectorAll('.note').forEach(x=>x.classList.remove('sel'));n.classList.add('sel')});
+const wv=document.getElementById('wv');for(let i=0;i<28;i++){const s=document.createElement('i');s.style.height=(20+Math.random()*80)+'%';wv.appendChild(s)}
+const mic=document.getElementById('mic'),rb=document.getElementById('rb'),cf=document.getElementById('cf'),nt=document.getElementById('nt');
+mic.onclick=()=>{rb.classList.add('on');mic.classList.add('rec')};
+document.getElementById('stop').onclick=()=>{rb.classList.remove('on');mic.classList.remove('rec');nt.value='Через неделю рассрочка ноль ноль двадцать четыре на всё оборудование от Каспи банка';cf.classList.add('on')};
+document.getElementById('parse').onclick=()=>cf.classList.add('on');
+document.getElementById('cancel').onclick=()=>{cf.classList.remove('on')};
+document.getElementById('save').onclick=()=>{cf.classList.remove('on');nt.value=''};
+document.getElementById('more').onclick=()=>{document.getElementById('gen').style.display='flex'};
+document.querySelectorAll('.step button').forEach((b,i)=>b.onclick=()=>{const s=document.getElementById('nd');let v=+s.textContent+(i%2?1:-1);s.textContent=Math.max(0,Math.min(30,v))});
+</script>
+</body>
+</html>

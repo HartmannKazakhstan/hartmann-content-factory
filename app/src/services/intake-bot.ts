@@ -21,6 +21,8 @@ import {
   type TimeKind,
 } from "../domain/intake.ts";
 import { PLATFORM_NAMES } from "../domain/settings.ts";
+import { fmtDay } from "../domain/notes.ts";
+import { linkVideo, noteForVideo, upcomingNotes } from "./notes.ts";
 import { PLATFORMS, type Platform } from "../domain/types.ts";
 import { audit } from "./audit.ts";
 import { iso, type Ctx } from "./context.ts";
@@ -73,16 +75,23 @@ export function choiceMessage(ctx: Ctx, v: VideoRow): { text: string; keyboard: 
   const big = enabled.filter((p) => tooBigFor(p, size));
   const warn = big.map((p) => `⚠️ ${PLATFORM_NAMES[p]} принимает файлы до ${fmtLimit(PLATFORM_MAX_MB[p]!)} — Площадка снята.`);
 
+  const note = v.note_id ? noteForVideo(ctx, v.id) : null;
   if (v.status !== "draft" || !v.choice_step) {
     return {
       text: [
         `✅ Видео принято: «${v.title}»`,
         `Площадки: ${chosen.map((p) => PLATFORM_NAMES[p]).join(", ")}`,
         `Выход: ${timeLabel(v.time_kind, v.time_at)}`,
+        ...(note ? [`Заметка: ${fmtDay(note.day)} · ${note.text.length > 60 ? note.text.slice(0, 59) + "…" : note.text}`] : []),
         "Тексты для Площадок подготовит ИИ. Заменить файл — пришлите новый ответом на это сообщение.",
       ].join("\n"),
       keyboard: [[{ text: "Открыть в панели", url: panelUrl(ctx, v.id) }]],
     };
+  }
+  if (v.choice_step === "note") {
+    const rows: Keyboard = upcomingNotes(ctx).map((n) => [{ text: n.label, data: `v:${v.id}:n:${n.id}` }]);
+    rows.push([{ text: "Без Заметки", data: `v:${v.id}:n:0` }]);
+    return { text: [...head, ...warn, "", "К Заметке? Если Видео снято к событию — выбери его: условия из Заметки попадут в тексты."].join("\n"), keyboard: rows };
   }
   if (v.choice_step === "platforms") {
     const buttons = enabled.map((p) =>
@@ -115,7 +124,7 @@ export function choiceMessage(ctx: Ctx, v: VideoRow): { text: string; keyboard: 
 // ---------- файл от Оператора
 
 /** Получить файл у Bot API: локальный (--local) отдаёт путь на диске, облачный — ссылку для скачивания (до 20 МБ). */
-async function fetchFile(ctx: Ctx, fileId: string): Promise<{ path: string; temp: boolean }> {
+export async function fetchFile(ctx: Ctx, fileId: string): Promise<{ path: string; temp: boolean }> {
   const f = await ctx.telegram.getFile(fileId);
   if (path.isAbsolute(f.file_path) && fs.existsSync(f.file_path)) return { path: f.file_path, temp: false };
   const token = ctx.secrets.get("TELEGRAM_BOT_TOKEN");
@@ -193,7 +202,12 @@ export async function handleBotFile(ctx: Ctx, m: TgMessage, file: TgFile & { fil
   }
 
   const { checked } = defaultPlatforms(enabledPlatforms(ctx), got.file.size);
-  const v = createVideo(ctx, person, { source: "bot", comment: m.caption ?? "", file: got.file, choice: null, platforms: checked });
+  let v = createVideo(ctx, person, { source: "bot", comment: m.caption ?? "", file: got.file, choice: null, platforms: checked });
+  // Шаг «К Заметке?» — только когда в ближайшие 14 дней есть события (тикет 46).
+  if (upcomingNotes(ctx).length) {
+    ctx.db.prepare("UPDATE videos SET choice_step = 'note' WHERE id = ?").run(v.id);
+    v = getVideo(ctx, v.id)!;
+  }
   const cm = choiceMessage(ctx, v);
   const msg = await say(cm.text, cm.keyboard);
   remember(ctx, chat, msg, v.id);
@@ -202,7 +216,7 @@ export async function handleBotFile(ctx: Ctx, m: TgMessage, file: TgFile & { fil
 // ---------- кнопки выбора
 
 export async function handleBotCallback(ctx: Ctx, cb: TgCallback): Promise<void> {
-  const m = /^v:(\d+):(p|big|next|back|t):?(\w*)$/.exec(cb.data ?? "");
+  const m = /^v:(\d+):(p|big|next|back|t|n):?(\w*)$/.exec(cb.data ?? "");
   const msg = cb.message;
   if (!m || !msg) return ctx.telegram.answerCallback(cb.id);
   const person = byTelegram(ctx, cb.from.id);
@@ -222,7 +236,17 @@ export async function handleBotCallback(ctx: Ctx, cb: TgCallback): Promise<void>
       .run(...(Object.values(fields) as any[]), iso(ctx.now()), v.id);
   };
 
-  if (action === "big") {
+  if (action === "n") {
+    const noteId = Number(arg);
+    if (noteId) {
+      try {
+        linkVideo(ctx, person, v.id, noteId);
+      } catch (e) {
+        return ctx.telegram.answerCallback(cb.id, e instanceof UserError ? e.message : "Не получилось привязать", true);
+      }
+    }
+    set({ choice_step: "platforms" });
+  } else if (action === "big") {
     const p = arg as Platform;
     return ctx.telegram.answerCallback(cb.id, `${PLATFORM_NAMES[p] ?? p} не примет такой большой файл`, true);
   }

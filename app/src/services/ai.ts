@@ -17,7 +17,23 @@ import {
   type Provider,
   type TextsRequest,
 } from "../domain/texts.ts";
+import {
+  SCENARIO_SYSTEM,
+  fakeParseNote,
+  parseNotePrompt,
+  parseNoteResult,
+  parseNoteSchema,
+  parseScenarios,
+  scenarioPrompt,
+  scenarioSchema,
+  type ParsedNote,
+  type Scenario,
+  type ScenarioRequest,
+  type Usage,
+} from "../domain/notes.ts";
+import { modelUnderCap, recordClaude } from "./claude-usage.ts";
 import type { Ctx } from "./context.ts";
+import { getSection } from "./settings.ts";
 
 /** Адрес API Claude задан явно: переменные окружения сервера его не меняют. */
 const ANTHROPIC_URL = "https://api.anthropic.com";
@@ -61,12 +77,19 @@ async function openai(ctx: Ctx, url: string, init: RequestInit): Promise<any> {
 
 export type Transcript = { text: string; langs: string[] };
 
-/** Расшифровать mp3. gpt-transcribe получает подсказку языков ru и kk (казахский — kk по ISO 639-1). */
-export async function transcribe(ctx: Ctx, audioFile: string, model: string): Promise<Transcript> {
-  if (ctx.config.aiFake) return { text: "Показываем диагностику автомобиля сканером за пять минут.", langs: ["ru"] };
+/**
+ * Расшифровать звук (mp3 из Видео, ogg голосового в боте, webm/mp4 из браузера).
+ * gpt-transcribe получает подсказку языков ru и kk (казахский — kk по ISO 639-1).
+ */
+export async function transcribe(ctx: Ctx, audioFile: string, model: string, as?: { name: string; mime: string }): Promise<Transcript> {
+  if (ctx.config.aiFake) {
+    return as
+      ? { text: "Через неделю рассрочка ноль ноль двадцать четыре на всё оборудование от Каспи банка", langs: ["ru"] }
+      : { text: "Показываем диагностику автомобиля сканером за пять минут.", langs: ["ru"] };
+  }
   const key = keyOf(ctx, "openai");
   const form = new FormData();
-  form.append("file", new Blob([fs.readFileSync(audioFile)], { type: "audio/mpeg" }), path.basename(audioFile));
+  form.append("file", new Blob([fs.readFileSync(audioFile)], { type: as?.mime ?? "audio/mpeg" }), as?.name ?? path.basename(audioFile));
   form.append("model", model);
   if (model === "gpt-transcribe") {
     form.append("languages[]", "ru");
@@ -87,14 +110,54 @@ export async function transcribe(ctx: Ctx, audioFile: string, model: string): Pr
 export async function writeTexts(ctx: Ctx, model: string, req: TextsRequest): Promise<AiResult> {
   const platforms = req.platforms.map((p) => p.platform);
   if (ctx.config.aiFake) return fakeTexts(req);
-  const prompt = buildPrompt(req);
-  const schema = responseSchema(platforms);
-  const json = providerOf(model) === "anthropic" ? await claudeJson(ctx, model, prompt, schema) : await openaiJson(ctx, model, prompt, schema);
+  const { json } = await aiJson(ctx, model, { task: "texts", system: SYSTEM_PROMPT, prompt: buildPrompt(req), schema: responseSchema(platforms), name: "post_texts", effort: "low" });
   return parseAiResult(json, platforms);
 }
 
+// ---------- Заметки и Сценарии (тикет 46)
+
+/** Разобрать Заметку: дата события и суть. Модель — строка «Разбор Заметки». */
+export async function parseNote(ctx: Ctx, raw: string): Promise<ParsedNote> {
+  if (ctx.config.aiFake) return fakeParseNote(raw, ctx.now());
+  const model = getSection(ctx, "models").notes;
+  const { json } = await aiJson(ctx, model, {
+    task: "notes",
+    system: "Ты помогаешь вести календарь событий компании. Отвечай строго по схеме.",
+    prompt: parseNotePrompt(raw, ctx.now()),
+    schema: parseNoteSchema(),
+    name: "note",
+    effort: "low",
+  });
+  return parseNoteResult(json, raw, ctx.now());
+}
+
+/** 3 Сценария к Заметке. Модель — строка «Сценарии» (по умолчанию Fable 5.2, высокое усилие размышления). */
+export async function writeScenarios(ctx: Ctx, req: ScenarioRequest): Promise<{ scenarios: Scenario[]; model: string }> {
+  const wanted = getSection(ctx, "models").scenarios;
+  if (ctx.config.aiFake) return { scenarios: fakeScenarios(req), model: wanted };
+  const { json, model } = await aiJson(ctx, wanted, {
+    task: "scenarios",
+    system: SCENARIO_SYSTEM,
+    prompt: scenarioPrompt(req),
+    schema: scenarioSchema(),
+    name: "scenarios",
+    effort: "high",
+    timeoutMs: 600_000,
+  });
+  return { scenarios: parseScenarios(json), model };
+}
+
+type AiCall = { task: string; system: string; prompt: string; schema: object; name: string; effort: "low" | "medium" | "high"; timeoutMs?: number };
+
+/** Запрос к выбранной модели; у Claude — с учётом Потолка (model — какая модель ответила на самом деле). */
+async function aiJson(ctx: Ctx, wanted: string, c: AiCall): Promise<{ json: unknown; model: string }> {
+  if (providerOf(wanted) !== "anthropic") return { json: await openaiJson(ctx, wanted, c.prompt, c.schema, c.system, c.name), model: wanted };
+  const model = modelUnderCap(ctx, wanted);
+  return { json: await claudeJson(ctx, model, wanted, c), model };
+}
+
 /** OpenAI Responses API со строгой JSON-схемой (Structured Outputs). */
-async function openaiJson(ctx: Ctx, model: string, prompt: string, schema: object): Promise<unknown> {
+async function openaiJson(ctx: Ctx, model: string, prompt: string, schema: object, system = SYSTEM_PROMPT, name = "post_texts"): Promise<unknown> {
   const key = keyOf(ctx, "openai");
   const body = await openai(ctx, "https://api.openai.com/v1/responses", {
     method: "POST",
@@ -102,10 +165,10 @@ async function openaiJson(ctx: Ctx, model: string, prompt: string, schema: objec
     body: JSON.stringify({
       model,
       input: [
-        { role: "system", content: SYSTEM_PROMPT },
+        { role: "system", content: system },
         { role: "user", content: prompt },
       ],
-      text: { format: { type: "json_schema", name: "post_texts", schema, strict: true } },
+      text: { format: { type: "json_schema", name, schema, strict: true } },
     }),
   });
   if (body?.status === "incomplete") throw new TextsError(`OpenAI оборвал ответ: ${body?.incomplete_details?.reason ?? "неизвестно"}`);
@@ -125,18 +188,22 @@ async function openaiJson(ctx: Ctx, model: string, prompt: string, schema: objec
   throw new TextsError("OpenAI не вернул текст");
 }
 
-/** Claude через официальный SDK: messages.parse со схемой в output_config.format. */
-async function claudeJson(ctx: Ctx, model: string, prompt: string, schema: object): Promise<unknown> {
-  const client = new Anthropic({ apiKey: keyOf(ctx, "anthropic"), baseURL: ANTHROPIC_URL, fetch: ctx.fetch, timeout: 180_000, maxRetries: 2 });
+/**
+ * Claude через официальный SDK: messages.parse со схемой в output_config.format. Размышление у моделей 5.x адаптивное
+ * (у Fable 5.2 всегда включено, ручной budget_tokens не принимается) — глубину задаёт effort.
+ * Каждый ответ записывается в учёт расходов (Потолок, тикет 46).
+ */
+async function claudeJson(ctx: Ctx, model: string, wanted: string, c: AiCall): Promise<unknown> {
+  const client = new Anthropic({ apiKey: keyOf(ctx, "anthropic"), baseURL: ANTHROPIC_URL, fetch: ctx.fetch, timeout: c.timeoutMs ?? 180_000, maxRetries: 2 });
   try {
     const msg = await client.messages.parse({
       model,
       max_tokens: 16000,
-      // Задача узкая и короткая: меньше рассуждений — быстрее и дешевле.
-      output_config: { effort: "low", format: jsonSchemaOutputFormat(schema as any, { transform: false }) },
-      system: SYSTEM_PROMPT,
-      messages: [{ role: "user", content: prompt }],
+      output_config: { effort: c.effort, format: jsonSchemaOutputFormat(c.schema as any, { transform: false }) },
+      system: c.system,
+      messages: [{ role: "user", content: c.prompt }],
     });
+    if (msg.usage) await recordClaude(ctx, { task: c.task, model, wanted, usage: msg.usage as Usage });
     if (msg.stop_reason === "refusal") throw new TextsError("Claude отказался писать текст");
     if (msg.stop_reason === "max_tokens") throw new TextsError("Claude не уложился в длину ответа");
     if (msg.parsed_output == null) throw new TextsError("Claude не вернул текст");
@@ -177,4 +244,18 @@ function fakeTexts(req: TextsRequest): AiResult {
     };
   }
   return { name: "Диагностика сканером за 5 минут", posts };
+}
+
+/** Заглушка Сценариев (AI_FAKE=1): 3 Сценария из текста Заметки — проверить экраны без ключей. */
+function fakeScenarios(req: ScenarioRequest): Scenario[] {
+  const fact = req.note.text.split(/[.!\n]/)[0]!.trim();
+  const n = req.existing.length;
+  return [1, 2, 3].map((i) => ({
+    title: `${["Цифры на экране", "Диалог с клиентом", "Быстрый обход зала"][i - 1]} · вариант ${n + i}`,
+    hook: `«${fact}» — крупно в первом кадре.`,
+    shots: ["Общий план магазина", "Крупно прибор и ценник", "Финальная плашка с условиями"],
+    voiceover: fact,
+    durationSec: 20 + i * 10,
+    platforms: ["tiktok", "instagram", "youtube"],
+  }));
 }

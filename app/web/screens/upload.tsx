@@ -119,6 +119,9 @@ export function Upload({ go, replaceId }: { go: (to: string) => void; replaceId?
   const [choice, setChoice] = useState<ChoiceState | null>(null);
   const [pending, setPending] = useState(false);
   const [resumed, setResumed] = useState<number | null>(null);
+  // «К Заметке?» (тикет 46): события сегодня и в ближайшие 14 дней.
+  const notes = useApi<{ items: { id: number; label: string }[] }>(replaceId ? null : "/notes/upcoming");
+  const [noteId, setNoteId] = useState(0);
   const up = useRef<tus.Upload | null>(null);
   const wake = useRef<{ release(): Promise<void> } | null>(null);
   const speed = useRef<{ t: number; b: number; rate: number }>({ t: 0, b: 0, rate: 0 });
@@ -258,7 +261,7 @@ export function Upload({ go, replaceId }: { go: (to: string) => void; replaceId?
         await api(`/videos/${replaceId}/replace`, { uploadId });
         go(`/videos/${replaceId}`);
       } else {
-        const r = await api<{ id: number }>("/videos", { uploadId, ...choiceBody(choice!) });
+        const r = await api<{ id: number }>("/videos", { uploadId, ...choiceBody(choice!), noteId: noteId || undefined });
         go(`/videos/${r.id}`);
       }
     } catch (e) {
@@ -346,6 +349,15 @@ export function Upload({ go, replaceId }: { go: (to: string) => void; replaceId?
 
       {!replaceId && data && (
         <section className="card stack">
+          {!!notes.data?.items.length && (
+            <div className="field">
+              <label htmlFor="up-note">К Заметке? <em>события на 14 дней · условия из Заметки попадут в тексты</em></label>
+              <select id="up-note" value={noteId} onChange={(e) => setNoteId(Number(e.target.value))}>
+                <option value={0}>Без Заметки</option>
+                {notes.data.items.map((n) => <option key={n.id} value={n.id}>{n.label}</option>)}
+              </select>
+            </div>
+          )}
           <ChoiceForm value={choice ?? emptyChoice(enabled, file?.size ?? 0)} onChange={setChoice} enabled={enabled} size={file?.size ?? 0} maxMb={maxMb} />
         </section>
       )}

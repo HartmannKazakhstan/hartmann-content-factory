@@ -43,7 +43,10 @@ export type IdeasSettings = {
   topics: Topic[];
 };
 
-export type ModelSettings = { transcribe: string; texts: string; report: string; ideas: string };
+export type ModelTask = "transcribe" | "texts" | "report" | "ideas" | "scenarios" | "notes";
+export const MODEL_TASK_IDS: ModelTask[] = ["transcribe", "texts", "report", "ideas", "scenarios", "notes"];
+/** Модель по задаче + Потолок расходов Claude в месяц, $ (тикет 46). */
+export type ModelSettings = Record<ModelTask, string> & { claudeCapUsd: number };
 
 export type StorageSettings = {
   /** Через сколько дней удалять файлы Видео после «Завершено», «Отклонено», «Отозвано». */
@@ -100,30 +103,40 @@ export const IDEAS_EVERY = [2, 3, 7];
 export const IDEAS_FRESH = [3, 7, 14];
 export const DELETE_AFTER = [14, 30, 90];
 
-/** Модели по задачам (тикет 06). */
-export const MODEL_CHOICES: Record<keyof ModelSettings, string[]> = {
+/** Модели по задачам (тикет 06). Первая — рекомендуемая (★). */
+// Claude по умолчанию везде, кроме расшифровки (решение пользователя 23.12.2026, тикет 45); OpenAI — запасные.
+// Модели и цены сверены с platform.claude.com 23.12.2026: Fable 5.2 — новейшая, размышление адаптивное и всегда включено.
+const CLAUDE = ["claude-fable-5-2", "claude-opus-5-6", "claude-sonnet-5-6", "claude-haiku-5-5"];
+const first = (m: string, rest: string[]) => [m, ...rest.filter((x) => x !== m)];
+export const MODEL_CHOICES: Record<ModelTask, string[]> = {
   transcribe: ["gpt-transcribe", "gpt-4o-transcribe"],
-  // Claude — по решению пользователя 22.12.2026 (тикет 28); модели и цены сверены с platform.claude.com 22.12.2026.
-  texts: ["gpt-6-luna", "gpt-6.2-sol", "claude-haiku-5-5", "claude-sonnet-5-6", "claude-opus-5-6"],
-  report: ["gpt-6-luna", "gpt-6.2-sol"],
-  ideas: ["gpt-6.2-sol", "gpt-6-luna"],
+  texts: [...first("claude-opus-5-6", CLAUDE), "gpt-6-luna", "gpt-6.2-sol"],
+  report: [...first("claude-opus-5-6", CLAUDE), "gpt-6-luna", "gpt-6.2-sol"],
+  ideas: [...CLAUDE, "gpt-6.2-sol", "gpt-6-luna"],
+  scenarios: [...CLAUDE, "gpt-6.2-sol", "gpt-6-luna"],
+  notes: [...first("claude-sonnet-5-6", CLAUDE), "gpt-6-luna", "gpt-6.2-sol"],
 };
+/** Потолок расходов Claude, $ в месяц. */
+export const CLAUDE_CAP = { min: 1, max: 1000, default: 30 };
 /** Подпись модели в списке: кто и сколько стоит (вход / выход за 1M токенов, расшифровка — за минуту). */
 export const MODEL_NOTE: Record<string, string> = {
   "gpt-transcribe": "OpenAI · $0.0045/мин",
   "gpt-4o-transcribe": "OpenAI · устаревшая, до 26.02.2027",
   "gpt-6-luna": "OpenAI · $0.10 / $0.50",
   "gpt-6.2-sol": "OpenAI · $2 / $10",
-  "claude-haiku-5-5": "Claude · $0.10 / $0.50",
-  "claude-sonnet-5-6": "Claude · $2 / $10",
+  "claude-fable-5-2": "Claude · $8 / $40",
   "claude-opus-5-6": "Claude · $4 / $20",
+  "claude-sonnet-5-6": "Claude · $2 / $10",
+  "claude-haiku-5-5": "Claude · $0.10 / $0.50",
 };
 
-export const MODEL_TASKS: Record<keyof ModelSettings, [string, string]> = {
-  transcribe: ["Расшифровка Видео", "речь → текст, всегда OpenAI"],
+export const MODEL_TASKS: Record<ModelTask, [string, string]> = {
+  transcribe: ["Расшифровка", "речь Видео и голос Заметок → текст, всегда OpenAI"],
   texts: ["Тексты публикации", "заголовки, описания, хештеги"],
   report: ["Отчёт аналитики", "разбор «почему залетело»"],
-  ideas: ["Подборка идей", "разбор роликов и сценарии"],
+  ideas: ["Подборка идей", "разбор «почему выстрелил»"],
+  scenarios: ["Сценарии", "к Заметкам, Нашим хитам и Подборке — с размышлением"],
+  notes: ["Разбор Заметки", "дата события и суть"],
 };
 
 /** Ограничения ввода. */
@@ -196,7 +209,15 @@ export function defaultSettings(): Settings {
         topic("t5", "автосервис как бизнес"),
       ],
     },
-    models: { transcribe: "gpt-transcribe", texts: "gpt-6-luna", report: "gpt-6-luna", ideas: "gpt-6.2-sol" },
+    models: {
+      transcribe: "gpt-transcribe",
+      texts: "claude-opus-5-6",
+      report: "claude-opus-5-6",
+      ideas: "claude-fable-5-2",
+      scenarios: "claude-fable-5-2",
+      notes: "claude-sonnet-5-6",
+      claudeCapUsd: CLAUDE_CAP.default,
+    },
     storage: { deleteAfterDays: 30, lowDiskGb: 5, backupRecipientId: null, maxUploadMb: 2000 },
   };
 }
@@ -346,8 +367,12 @@ function normalizeIdeas(v: unknown): IdeasSettings {
 
 function normalizeModels(v: unknown): ModelSettings {
   const o = obj(v, "Модели ИИ");
-  const pick = (k: keyof ModelSettings) => oneOf(o[k], MODEL_CHOICES[k], MODEL_TASKS[k][0]);
-  return { transcribe: pick("transcribe"), texts: pick("texts"), report: pick("report"), ideas: pick("ideas") };
+  const def = defaultSettings().models;
+  const out = {} as ModelSettings;
+  for (const k of MODEL_TASK_IDS) out[k] = o[k] === undefined ? def[k] : oneOf(o[k], MODEL_CHOICES[k], MODEL_TASKS[k][0]);
+  out.claudeCapUsd =
+    o.claudeCapUsd === undefined ? def.claudeCapUsd : int(o.claudeCapUsd, "Потолок расходов Claude, $ в месяц", CLAUDE_CAP.min, CLAUDE_CAP.max);
+  return out;
 }
 
 function normalizeStorage(v: unknown, adminIds: number[]): StorageSettings {
@@ -470,7 +495,8 @@ export function diffSection<K extends SectionId>(id: K, a: Settings[K], b: Setti
   } else if (id === "models") {
     const x = a as ModelSettings;
     const y = b as ModelSettings;
-    for (const k of Object.keys(MODEL_TASKS) as (keyof ModelSettings)[]) add(`Модель: ${MODEL_TASKS[k][0]}`, x[k], y[k]);
+    for (const k of MODEL_TASK_IDS) add(`Модель: ${MODEL_TASKS[k][0]}`, x[k], y[k]);
+    add("Потолок расходов Claude", `$${x.claudeCapUsd}`, `$${y.claudeCapUsd}`);
   } else if (id === "storage") {
     const x = a as StorageSettings;
     const y = b as StorageSettings;
