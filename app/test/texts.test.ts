@@ -8,7 +8,7 @@ import { loadConfig } from "../src/config.ts";
 import { openDb } from "../src/db/index.ts";
 import { createCtx } from "../src/services/create-ctx.ts";
 import { beforeEach, describe, expect, it } from "vitest";
-import { MAX_CHARS, buildPrompt, canEditTexts, composePost, parseAiResult, partsFromAi, postProblem } from "../src/domain/texts.ts";
+import { MAX_CHARS, SYSTEM_PROMPT, buildPrompt, canEditTexts, composePost, noDashes, parseAiResult, partsFromAi, postProblem } from "../src/domain/texts.ts";
 import { defaultSettings } from "../src/domain/settings.ts";
 import type { Platform } from "../src/domain/types.ts";
 import { handleUpdate } from "../src/services/bot.ts";
@@ -87,6 +87,58 @@ describe("правила текстов", () => {
     expect(prompt).toMatch(/instagram[\s\S]*казахском/);
     expect(prompt).toMatch(/Уже будут добавлены хештеги: #hartmann/);
     expect(prompt).toMatch(/Упомяни обучение/);
+  });
+
+  it("Комментарий Оператора главнее Расшифровки, призыв обязателен; промпт без длинного тире (тикет 50)", () => {
+    const comment = "Экскурсия у наших партнеров ESM! Как производят и обслуживают коммунальную технику в Казахстане! Полный выпуск на нашем Youtube канале";
+    const prompt = buildPrompt({
+      transcript: "Здесь мы видим цех сборки мусоровозов",
+      comment,
+      platforms: [{ platform: "facebook", language: "ru", instruction: "Коротко: 1–2 предложения — польза.", fixedHashtags: [], signature: "" }],
+    });
+    // Комментарий идёт первым, целиком, и назван главным; Расшифровка только дополняет
+    expect(prompt.indexOf(comment)).toBeLessThan(prompt.indexOf("цех сборки"));
+    expect(prompt).toMatch(/Комментарий Оператора \(главный смысл поста, его факты и призывы обязательно/);
+    expect(prompt).toMatch(/Расшифровка[^\n]*только дополняет/);
+    expect(SYSTEM_PROMPT).toMatch(/факты и призывы[^\n]*обязательно попадают в текст каждой Площадки/);
+    expect(SYSTEM_PROMPT).not.toMatch(/не копируй дословно/);
+    // Длина 1-2 предложения, но явная длина в инструкции Площадки главнее (решение пользователя 24.12.2026)
+    expect(SYSTEM_PROMPT).toMatch(/1 или 2 предложения[^\n]*Если в инструкции Площадки прямо указана другая длина, следуй инструкции Площадки/);
+    // Тире запрещено; кроме строки с самим запретом, в промпте и инструкциях по умолчанию тире нет
+    const banLine = SYSTEM_PROMPT.split("\n").filter((l) => /[—–]/.test(l));
+    expect(banLine).toEqual([expect.stringMatching(/^Никогда не ставь длинное тире/)]);
+    const withoutChecks = prompt.split("\n").filter((l) => !/нет ли «—» и «–»/.test(l)).join("\n");
+    expect(withoutChecks).not.toMatch(/[—–]/);
+    expect(prompt).toContain("Инструкция Площадки: Коротко: 1-2 предложения, польза.");
+    for (const p of Object.values(s)) expect(p.instruction).not.toMatch(/[—–]/);
+  });
+
+  it("без YouTube в Комментарии в промпте нет «полного выпуска»; свой общий призыв разрешён, факты не выдумывать (тикет 50)", () => {
+    const prompt = buildPrompt({
+      transcript: "Показываем стенд для форсунок",
+      comment: "Новый стенд для форсунок в шоуруме Алматы",
+      platforms: [{ platform: "instagram", language: "ru", instruction: "", fixedHashtags: [], signature: "" }],
+    });
+    const all = `${SYSTEM_PROMPT}\n${prompt}`;
+    expect(all).not.toMatch(/YouTube-канал|полный выпуск|приходите на обучение/i);
+    expect(SYSTEM_PROMPT).toMatch(/Факты бери только из Комментария Оператора, Заметки и видео, ничего не выдумывай/);
+    expect(SYSTEM_PROMPT).toMatch(/Если в Комментарии есть призыв, он обязателен и главный\. Если призыва в Комментарии нет, добавь свой короткий уместный призыв[^\n]*без выдуманных фактов/);
+    expect(SYSTEM_PROMPT).not.toMatch(/нет призыва в тексте|Своих призывов не добавляй/);
+  });
+
+  it("тире в ответе ИИ заменяется запятой, дефисом или убирается по смыслу (тикет 50)", () => {
+    expect(noDashes("Экскурсия у ESM — как делают технику")).toBe("Экскурсия у ESM, как делают технику");
+    expect(noDashes("Скидка 10–15% на стенды 2026—2027")).toBe("Скидка 10-15% на стенды 2026-2027");
+    expect(noDashes("Смотрите полный выпуск! — на YouTube")).toBe("Смотрите полный выпуск! на YouTube");
+    expect(noDashes("— Привет\n– Пока")).toBe("- Привет\n- Пока");
+    expect(noDashes("Полный выпуск на канале —")).toBe("Полный выпуск на канале");
+    expect(noDashes("Алматы—Астана")).toBe("Алматы-Астана");
+    const r = parseAiResult(posts(["youtube", "facebook"], { youtube: "ESM — коммунальная техника", facebook: "Экскурсия — полный выпуск на YouTube" }), ["youtube", "facebook"]);
+    expect(r.posts.facebook!.body).toBe("Экскурсия, полный выпуск на YouTube");
+    expect(r.posts.youtube!.body).not.toMatch(/[—–]/);
+    const titled = parseAiResult({ name: "ESM — экскурсия", posts: [{ platform: "youtube", title: "ESM — экскурсия", text: "Текст.", hashtags: [] }] }, ["youtube"]);
+    expect(titled.name).toBe("ESM, экскурсия");
+    expect(titled.posts.youtube!.title).toBe("ESM, экскурсия");
   });
 
   it("кто правит тексты: Админ; Оператор — своё до Одобрения, в Режиме «сразу» — и после", () => {
@@ -173,7 +225,7 @@ describe("Тексты публикации", () => {
     expect(form.get("model")).toBe("gpt-transcribe");
     expect(form.getAll("languages[]")).toEqual(["ru", "kk"]);
     expect(t.audio.calls).toHaveLength(1);
-    // Запрос текстов: строгая схема, комментарий Оператора — подсказка
+    // Запрос текстов: строгая схема, Комментарий Оператора главный
     const req = JSON.parse(t.fetchCalls.find((c) => c.url.endsWith("/responses"))!.init!.body as string);
     expect(req).toMatchObject({ model: "gpt-6-luna", text: { format: { type: "json_schema", strict: true } } });
     expect(req.input[1].content).toMatch(/сканер есть в продаже/);
