@@ -21,6 +21,10 @@ export type ReportSettings = {
   daily: { enabled: boolean; time: string };
   weekly: { enabled: boolean; time: string; weekday: number };
   monthly: { enabled: boolean; time: string };
+  /** Сбор цифр каждую ночь (тикет 36). */
+  collect: boolean;
+  /** Подписчики TikTok: снимок открытого профиля через Apify, платно (~$0,003 в сутки). */
+  tiktokFollowers: boolean;
   /** Порог «Залетело»: во сколько раз просмотры выше медианы (тикет 18). */
   viralFactor: number;
 };
@@ -187,6 +191,8 @@ export function defaultSettings(): Settings {
       daily: { enabled: true, time: "09:00" },
       weekly: { enabled: true, time: "09:30", weekday: 1 },
       monthly: { enabled: true, time: "10:00" },
+      collect: true,
+      tiktokFollowers: true,
       viralFactor: 2,
     },
     ideas: {
@@ -304,6 +310,9 @@ function normalizeReport(v: unknown): ReportSettings {
       weekday: int(w.weekday, "Недельный Отчёт, день недели", 1, 7),
     },
     monthly: { enabled: bool(m.enabled, "Месячный Отчёт"), time: normalizeTime(m.time, "Месячный Отчёт") },
+    // Панель, открытая до обновления, этих полей не присылает — остаётся значение по умолчанию.
+    collect: o.collect === undefined ? true : bool(o.collect, "Сбор цифр"),
+    tiktokFollowers: o.tiktokFollowers === undefined ? true : bool(o.tiktokFollowers, "Подписчики TikTok"),
     viralFactor: oneOf(o.viralFactor, VIRAL_FACTORS, "Порог «Залетело»"),
   };
 }
@@ -464,6 +473,8 @@ export function diffSection<K extends SectionId>(id: K, a: Settings[K], b: Setti
     add("Недельный Отчёт — день", WEEKDAYS[x.weekly.weekday - 1]!, WEEKDAYS[y.weekly.weekday - 1]!);
     add("Месячный Отчёт", yes(x.monthly.enabled), yes(y.monthly.enabled));
     add("Месячный Отчёт — время", x.monthly.time, y.monthly.time);
+    add("Сбор цифр каждую ночь", yes(x.collect), yes(y.collect));
+    add("Подписчики TikTok через Apify", yes(x.tiktokFollowers), yes(y.tiktokFollowers));
     add("Порог «Залетело»", `×${x.viralFactor}`, `×${y.viralFactor}`);
   } else if (id === "ideas") {
     const x = a as IdeasSettings;

@@ -52,7 +52,7 @@ export const KEY_GROUPS: KeyGroup[] = [
       { name: "TELEGRAM_API_HASH", label: "api_hash", hint: "32 знака" },
     ],
   },
-  { id: "apify", title: "Подборка идей · Apify", keys: [{ name: "APIFY_TOKEN", label: "Токен Apify" }] },
+  { id: "apify", title: "Apify · Подборка идей, подписчики TikTok", keys: [{ name: "APIFY_TOKEN", label: "Токен Apify" }] },
 ];
 
 export const KEY_NAMES = new Set(KEY_GROUPS.flatMap((g) => g.keys.map((k) => k.name)));

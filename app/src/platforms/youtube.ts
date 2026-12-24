@@ -31,7 +31,7 @@ export async function googleAccessToken(d: Deps): Promise<string> {
   throw new PlatformError(`Google: ${r.body?.error_description ?? r.body?.error ?? `HTTP ${r.status}`}`, expired);
 }
 
-function ytError(r: { status: number; body: any }, what: string): PlatformError {
+export function ytError(r: { status: number; body: any }, what: string): PlatformError {
   const e = r.body?.error ?? {};
   const reason = e.errors?.[0]?.reason ?? "";
   const expired = r.status === 401;

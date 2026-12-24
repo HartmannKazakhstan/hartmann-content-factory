@@ -36,6 +36,7 @@ import {
 import { PLATFORMS, type Platform } from "../../src/domain/types.ts";
 import { icons } from "../icons.tsx";
 import { ApiError, ErrorMsg, Seg, api, fmtTime, useApi, useToast } from "../lib.tsx";
+import type { StatsView } from "../../src/services/stats.ts";
 import type { BackupView } from "../../src/services/backup.ts";
 import { People } from "./admin.tsx";
 import { Header } from "./shell.tsx";
@@ -56,7 +57,7 @@ const SECTION_TITLE: Record<SectionId, string> = {
 
 type Admin = { id: number; name: string; telegramLinked: boolean };
 type ClaudeView = { monthLabel: string; spentUsd: number; capUsd: number; requests: number; capped: boolean; fallback: string; warnAt: number };
-type Loaded = { settings: S; admins: Admin[]; disk: { freeGb: number; totalGb: number } | null; backup: BackupView; claude?: ClaudeView };
+type Loaded = { settings: S; admins: Admin[]; disk: { freeGb: number; totalGb: number } | null; backup: BackupView; claude?: ClaudeView; stats?: StatsView };
 
 /** Черновик: поля ввода могут временно хранить текст (хештеги, числа) — сервер приводит их к виду при сохранении. */
 type Draft = S;
@@ -155,7 +156,7 @@ export function Settings({ path, go }: { path: string; go: (to: string) => void 
           {sec === "ops" && <People />}
           {sec === "notify" && <MyNotify />}
           {draft && data && sec === "platforms" && <Platforms value={draft.platforms} set={(fn) => set("platforms", fn)} />}
-          {draft && sec === "report" && <Report value={draft.report} set={(fn) => set("report", fn)} />}
+          {draft && sec === "report" && <Report value={draft.report} set={(fn) => set("report", fn)} stats={data?.stats} />}
           {draft && sec === "ideas" && <Ideas value={draft.ideas} set={(fn) => set("ideas", fn)} />}
           {draft && sec === "models" && <Models value={draft.models} set={(fn) => set("models", fn)} claude={data?.claude} />}
           {draft && data && sec === "storage" && <Storage value={draft.storage} set={(fn) => set("storage", fn)} admins={data.admins} disk={data.disk} backup={data.backup} />}
@@ -438,8 +439,9 @@ function Platforms({ value, set }: { value: S["platforms"]; set: (fn: (v: S["pla
 
 // ---------- Отчёт аналитики
 
-function Report({ value: r, set }: { value: S["report"]; set: (fn: (v: S["report"]) => S["report"]) => void }) {
+function Report({ value: r, set, stats }: { value: S["report"]; set: (fn: (v: S["report"]) => S["report"]) => void; stats?: StatsView }) {
   return (
+    <>
     <section className="card">
       <h2>Отчёт аналитики</h2>
       <div className="desc">Три вида Отчёта, у каждого свой выключатель и время. Пока только сохраняются — выпуски начнутся на этапе «аналитика».</div>
@@ -465,6 +467,54 @@ function Report({ value: r, set }: { value: S["report"]; set: (fn: (v: S["report
         </Row>
       </div>
     </section>
+    <section className="card">
+      <h2>Сбор цифр</h2>
+      <div className="desc">Каждую ночь после {stats?.at ?? "05:00"} по Астане сервис снимает цифры Площадок и вышедших Публикаций. Хранятся бессрочно.</div>
+      <div style={{ marginTop: 12 }}>
+        <Row title="Собирать каждую ночь" hint="выключено — за эти дни Отчёта не будет">
+          <Toggle label="Собирать каждую ночь" on={r.collect} onChange={(collect) => set((v) => ({ ...v, collect }))} />
+        </Row>
+        <Row title="Подписчики TikTok через Apify" hint="платно: около $0,003 в сутки, меньше $0,10 в месяц">
+          <Toggle label="Подписчики TikTok через Apify" on={r.tiktokFollowers} onChange={(tiktokFollowers) => set((v) => ({ ...v, tiktokFollowers }))} />
+        </Row>
+      </div>
+      {stats && <Nights stats={stats} />}
+    </section>
+    </>
+  );
+}
+
+const NIGHT = { ok: "снято", partial: "не всё", error: "ошибка", running: "идёт…" } as const;
+
+/** Последние 4 ночи по Площадкам: снято или нет, сколько Публикаций, что не так. */
+function Nights({ stats }: { stats: StatsView }) {
+  const rows = stats.rows.filter((x) => x.connected || x.followers !== null);
+  const short = (d: string) => d.slice(5).split("-").reverse().join(".");
+  const problems = rows.flatMap((x) => {
+    const n = x.nights[stats.days[0]!];
+    return n?.error ? [`${PLATFORM_NAMES[x.platform]}: ${n.error}`] : [];
+  });
+  return (
+    <>
+      <div className="nights">
+        <table>
+          <thead><tr><th>Площадка</th><th>Подписчики</th>{stats.days.map((d) => <th key={d}>{short(d)}</th>)}</tr></thead>
+          <tbody>
+            {rows.map((x) => (
+              <tr key={x.platform}>
+                <td>{PLATFORM_NAMES[x.platform]}{!x.connected && <small> не подключена</small>}</td>
+                <td>{x.followers === null ? "—" : x.followers.toLocaleString("ru-RU")}</td>
+                {stats.days.map((d) => {
+                  const n = x.nights[d];
+                  return <td key={d} className={n ? `n-${n.status}` : ""}>{n ? NIGHT[n.status] : "—"}{n && n.posts > 0 && <small> · {n.posts} публ.</small>}</td>;
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {problems.map((p) => <div key={p} className="desc">⚠️ {p}</div>)}
+    </>
   );
 }
 

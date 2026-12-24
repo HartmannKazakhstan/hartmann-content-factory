@@ -126,6 +126,8 @@ src/
   routes/                API панели: auth (вход, «Мои входы»), admin (люди, Ключи, Журнал), settings (Настройки,
                          «Мои уведомления»), notifications (лента Уведомлений), dev (заглушка Telegram)
   platforms/adapter.ts   адаптер Площадки и FakeAdapter для тестов
+  platforms/stats.ts     чтение цифр аналитики по Площадкам (сутки, единицы, «нет данных» = null); services/stats.ts —
+                         ночной сбор с 05:00 по Астане в stat_* (тикет 36)
 web/                     React-панель (Vite): тёмный дизайн по prototypes/design/, меню слева / вкладки внизу
 test/                    автотесты (Vitest)
 deploy/server/           скрипты на сервере для обновления (см. ниже)

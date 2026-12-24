@@ -10,6 +10,7 @@ import { renewAccess } from "./services/platforms.ts";
 import { PLATFORMS, type Platform } from "./domain/types.ts";
 import { makeMissingThumbs } from "./services/thumbs.ts";
 import { backupTick } from "./services/backup.ts";
+import { statsTick } from "./services/stats.ts";
 import { deleteOldVideoFiles } from "./services/storage.ts";
 import { cleanupNotes, noteReminders, resetStaleScenarioJobs, runNextScenarioJob } from "./services/notes.ts";
 
@@ -157,6 +158,21 @@ const backups = async () => {
   }
 };
 timers.push(setTimeout(backups, 20_000), setInterval(backups, 60_000));
+
+// Цифры аналитики (тикет 36): раз в сутки с 05:00 по Астане (пропущенные — при запуске), Площадки по очереди.
+let statsBusy = false;
+const stats = async () => {
+  if (statsBusy) return;
+  statsBusy = true;
+  try {
+    for (const line of await statsTick(ctx)) console.log(`аналитика: ${line}`);
+  } catch (e) {
+    console.error("аналитика: сбой", e);
+  } finally {
+    statsBusy = false;
+  }
+};
+timers.push(setTimeout(stats, 90_000), setInterval(stats, 60_000));
 
 // Хранение (тикет 33): файлы Видео старше срока после Завершено / Отклонено / Отозвано — раз в час.
 const storage = async () => {

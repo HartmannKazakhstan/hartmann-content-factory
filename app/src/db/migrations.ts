@@ -470,4 +470,85 @@ export const migrations: Migration[] = [
         WHERE EXISTS (SELECT 1 FROM people) AND NOT EXISTS (SELECT 1 FROM settings WHERE key = 'models');
     `,
   },
+  {
+    id: 12,
+    name: "снимки цифр аналитики (тикет 36)",
+    sql: `
+      -- Хранятся бессрочно. NULL — Площадка цифру не отдала (не ноль). taken_on — день снимка по Астане.
+      -- Подписчики сейчас: один снимок на Площадку в день; чистый прирост Threads и TikTok — разница снимков.
+      CREATE TABLE stat_followers (
+        platform   TEXT NOT NULL,
+        taken_on   TEXT NOT NULL,
+        followers  INTEGER NOT NULL,
+        taken_at   TEXT NOT NULL,
+        PRIMARY KEY (platform, taken_on)
+      );
+      -- Цифры аккаунта за сутки. day — сутки Площадки (время Лос-Анджелеса); перечитываются, пока досчитываются.
+      CREATE TABLE stat_days (
+        platform          TEXT NOT NULL,
+        day               TEXT NOT NULL,
+        gained            INTEGER,
+        lost              INTEGER,
+        views             INTEGER,
+        reach             INTEGER,
+        likes             INTEGER,
+        comments          INTEGER,
+        shares            INTEGER,
+        saves             INTEGER,
+        engagement        INTEGER,
+        avg_watch_sec     REAL,
+        avg_watch_pct     REAL,
+        updated_at        TEXT NOT NULL,
+        PRIMARY KEY (platform, day)
+      );
+      -- Цифры Публикации с её выхода на момент снимка (накопленные). Без связи с publications: снимки переживают всё.
+      CREATE TABLE stat_posts (
+        publication_id    INTEGER NOT NULL,
+        taken_on          TEXT NOT NULL,
+        platform          TEXT NOT NULL,
+        external_id       TEXT NOT NULL,
+        views             INTEGER,
+        reach             INTEGER,
+        likes             INTEGER,
+        comments          INTEGER,
+        shares            INTEGER,
+        saves             INTEGER,
+        engagement        INTEGER,
+        avg_watch_sec     REAL,
+        avg_watch_pct     REAL,
+        source_updated_at TEXT,              -- когда цифры обновил Buffer; NULL — Площадка не говорит
+        taken_at          TEXT NOT NULL,
+        PRIMARY KEY (publication_id, taken_on)
+      );
+      -- Сводка роликов, вышедших за последние days дней (TikTok: дневного ряда по аккаунту Buffer не даёт).
+      CREATE TABLE stat_periods (
+        platform          TEXT NOT NULL,
+        taken_on          TEXT NOT NULL,
+        days              INTEGER NOT NULL,
+        posts             INTEGER,
+        views             INTEGER,
+        reach             INTEGER,
+        likes             INTEGER,
+        comments          INTEGER,
+        shares            INTEGER,
+        saves             INTEGER,
+        engagement        INTEGER,
+        avg_watch_sec     REAL,
+        avg_watch_pct     REAL,
+        taken_at          TEXT NOT NULL,
+        PRIMARY KEY (platform, taken_on)
+      );
+      -- Как прошла ночь по каждой Площадке.
+      CREATE TABLE stat_runs (
+        platform     TEXT NOT NULL,
+        taken_on     TEXT NOT NULL,
+        status       TEXT NOT NULL CHECK (status IN ('running', 'ok', 'partial', 'error')),
+        attempts     INTEGER NOT NULL DEFAULT 1,
+        started_at   TEXT NOT NULL,
+        finished_at  TEXT,
+        error        TEXT,
+        PRIMARY KEY (platform, taken_on)
+      );
+    `,
+  },
 ];

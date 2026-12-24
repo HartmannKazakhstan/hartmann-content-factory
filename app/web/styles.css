@@ -699,3 +699,11 @@ button.link { background: none; border: none; padding: 0; color: var(--lime); fo
   .nx-grid:not(.has-sel) > .nx-col:last-child { display: none; }
   .nx-back { display: inline-flex; }
 }
+
+/* Сбор цифр (тикет 36): последние ночи по Площадкам */
+.nights { overflow-x: auto; margin: 16px 0 10px; }
+.nights table { border-collapse: collapse; width: 100%; font-size: 13px; }
+.nights th, .nights td { text-align: left; padding: 8px 14px 8px 0; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.nights th { color: var(--dim); font-weight: 500; }
+.nights small { color: var(--dim2); }
+.nights .n-ok { color: var(--lime); } .nights .n-partial, .nights .n-running { color: var(--orange2); } .nights .n-error { color: var(--red); }

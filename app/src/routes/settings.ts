@@ -5,6 +5,7 @@ import { activePeople } from "../services/people.ts";
 import { claudeView } from "../services/claude-usage.ts";
 import { backupView, checkBackups, makeBackup } from "../services/backup.ts";
 import { diskInfo, getSettings, notifyPrefsView, saveNotifyPrefs, saveSettings } from "../services/settings.ts";
+import { statsView } from "../services/stats.ts";
 import { requireAdmin, requireAuth } from "./http.ts";
 
 export function settingsRoutes(app: FastifyInstance, ctx: Ctx) {
@@ -13,6 +14,7 @@ export function settingsRoutes(app: FastifyInstance, ctx: Ctx) {
     disk: diskInfo(ctx),
     backup: backupView(ctx),
     claude: claudeView(ctx),
+    stats: statsView(ctx),
   });
 
   app.get("/api/settings", { preHandler: requireAdmin }, async () => ({ settings: getSettings(ctx), ...extras() }));
