@@ -14,6 +14,7 @@ import { CalendarScreen } from "./screens/calendar.tsx";
 import { Settings } from "./screens/settings.tsx";
 import { Shell } from "./screens/shell.tsx";
 import { IdeasScreen } from "./screens/ideas.tsx";
+import { HitsScreen } from "./screens/hits.tsx";
 import { ReportsScreen } from "./screens/reports.tsx";
 
 const PUBLIC = ["/login", "/reset", "/welcome", "/setup", "/dev/telegram"];
@@ -71,6 +72,7 @@ function App() {
   }
   else if (path === "/calendar") screen = <CalendarScreen me={me.person} go={go} />;
   else if (path === "/ideas" || /^\/ideas\/notes\/\d+$/.test(path)) screen = <IdeasScreen me={me.person} path={path} go={go} />;
+  else if (admin && /^\/ideas\/hits(\/\d+)?$/.test(path)) screen = <HitsScreen path={path} go={go} />;
   else if (admin && /^\/reports(\/|$)/.test(path)) screen = <ReportsScreen path={path} go={go} />;
   else if (path.startsWith("/sessions")) screen = <Sessions />;
   else if (admin && path.startsWith("/keys")) screen = <Keys />;

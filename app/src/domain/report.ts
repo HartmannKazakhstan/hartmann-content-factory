@@ -233,7 +233,7 @@ function rowLine(r: PlatformRow): string {
 const cut = (s: string, max: number) => (s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s);
 const PERIOD_WORD: Record<ReportKind, string> = { daily: "этот день", weekly: "эту неделю", monthly: "этот месяц" };
 
-function focusLines(d: ReportData, reviews: Map<number, Review>): string[] {
+function focusLines(d: ReportData, reviews: Map<number, Review>, hits: string[]): string[] {
   const byId = new Map(d.posts.map((p) => [p.publicationId, p]));
   const list = d.focus.ids.map((id) => byId.get(id)!).filter(Boolean);
   const top = list[0];
@@ -250,6 +250,7 @@ function focusLines(d: ReportData, reviews: Map<number, Review>): string[] {
       ? `О «Залетело» судить рано: для сравнения есть ${top.sample} из ${MEDIAN_MIN} прежних Публикаций.`
       : `Порог «Залетело» (${fmtRatio(d.factor)}) не пройден.`);
   }
+  out.push(...hits);
   const r = reviews.get(top.publicationId);
   if (r) out.push("Почему:", ...r.reasons.map((x, i) => `${i + 1}. ${x}`), `Совет: ${r.advice}`);
   else out.push("Разбор ИИ пока не получился, попробуем ещё раз ночью.");
@@ -257,7 +258,8 @@ function focusLines(d: ReportData, reviews: Map<number, Review>): string[] {
   return out;
 }
 
-export function reportSummary(d: ReportData, reviews: Map<number, Review>): string {
+/** hits — строки «🎬 5 сценариев по нему» под «Залетело» (тикет 47). */
+export function reportSummary(d: ReportData, reviews: Map<number, Review>, hits: string[] = []): string {
   const t = d.total;
   const late = d.rows.filter((r) => r.pending).map((r) => PLATFORM_NAMES[r.platform]);
   const lines = [
@@ -266,7 +268,7 @@ export function reportSummary(d: ReportData, reviews: Map<number, Review>): stri
     ...d.rows.map(rowLine),
   ];
   if (late.length) lines.push("", `⏳ Данные неполные: ${late.length > 1 && late.length === d.rows.length ? "по всем Площадкам" : late.join(", ")}. Досчитаем сами, когда цифры придут.`);
-  lines.push("", ...focusLines(d, reviews));
+  lines.push("", ...focusLines(d, reviews, hits));
   return lines.join("\n");
 }
 

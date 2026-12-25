@@ -12,6 +12,7 @@ import { platformRoutes } from "./routes/platforms.ts";
 import { calendarRoutes } from "./routes/calendar.ts";
 import { notificationRoutes } from "./routes/notifications.ts";
 import { noteRoutes } from "./routes/notes.ts";
+import { hitRoutes } from "./routes/hits.ts";
 import { reportRoutes } from "./routes/reports.ts";
 import { digestRoutes } from "./routes/digests.ts";
 import { videoRoutes } from "./routes/videos.ts";
@@ -54,6 +55,7 @@ export async function buildServer(config: Config, db: Db, ctxIn?: Ctx): Promise<
   notificationRoutes(app, ctx);
   noteRoutes(app, ctx);
   reportRoutes(app, ctx);
+  hitRoutes(app, ctx);
   digestRoutes(app, ctx);
   if (config.telegramFake && ctx.telegram instanceof FakeTelegram) devRoutes(app, ctx, ctx.telegram);
 

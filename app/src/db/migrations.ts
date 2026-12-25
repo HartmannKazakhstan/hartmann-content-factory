@@ -583,6 +583,50 @@ export const migrations: Migration[] = [
   },
   {
     id: 14,
+    name: "Наши хиты (тикет 47)",
+    sql: `
+      -- Повод для Сценариев: Видео залетело (viral, один раз на Видео) или лучшее за неделю (weekly, один раз на неделю).
+      -- Цифры — как в Отчёте, который его нашёл: по одной, лучшей Публикации этого Видео.
+      CREATE TABLE hits (
+        id              INTEGER PRIMARY KEY,
+        kind            TEXT NOT NULL CHECK (kind IN ('viral', 'weekly')),
+        video_id        INTEGER NOT NULL REFERENCES videos (id) ON DELETE CASCADE,
+        period_from     TEXT NOT NULL,            -- начало периода Отчёта; у weekly — понедельник недели
+        period_to       TEXT NOT NULL,
+        publication_id  INTEGER NOT NULL,
+        platform        TEXT NOT NULL,
+        views_day2      INTEGER,
+        ratio           REAL,                     -- к медиане; NULL — сравнивать ещё не с чем
+        sample          INTEGER NOT NULL,
+        factor          REAL NOT NULL,            -- порог на день Отчёта
+        viral           INTEGER NOT NULL,         -- эта Публикация порог прошла
+        created_at      TEXT NOT NULL
+      );
+      CREATE UNIQUE INDEX hits_once_video ON hits (video_id) WHERE kind = 'viral';
+      CREATE UNIQUE INDEX hits_once_week ON hits (period_from) WHERE kind = 'weekly';
+      CREATE INDEX hits_video ON hits (video_id);
+
+      ALTER TABLE scenarios ADD COLUMN hit_id INTEGER REFERENCES hits (id) ON DELETE CASCADE;
+      CREATE INDEX scenarios_hit ON scenarios (hit_id);
+
+      -- Очередь работника. requested_by NULL — поставил сам Отчёт: при сбое повтор позже (run_after), до 3 попыток.
+      CREATE TABLE hit_jobs (
+        id            INTEGER PRIMARY KEY,
+        hit_id        INTEGER NOT NULL REFERENCES hits (id) ON DELETE CASCADE,
+        want          INTEGER NOT NULL,
+        requested_by  INTEGER REFERENCES people (id),
+        attempts      INTEGER NOT NULL DEFAULT 0,
+        run_after     TEXT,
+        created_at    TEXT NOT NULL,
+        started_at    TEXT,
+        done_at       TEXT,
+        error         TEXT
+      );
+      CREATE INDEX hit_jobs_hit ON hit_jobs (hit_id);
+    `,
+  },
+  {
+    id: 15,
     name: "Подборка идей: выпуски и ролики (тикет 40)",
     sql: `
       -- Выпуск Подборки: задача работнику и её итог. sources — JSON SourceReport[] (как собралась каждая Площадка),

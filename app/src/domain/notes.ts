@@ -295,8 +295,8 @@ const NOT_IN_SHOWROOM: { re: RegExp; what: string }[] = [
   { re: /(?:под машин|под днищ|колесо на машин)/i, what: "работа с машиной" },
 ];
 
-/** Нарушения в Сценариях: «Сценарий 2: подъёмник в кадре». Если сама Заметка о подъёмнике — слово «подъёмник» допустимо. */
-export function showroomViolations(list: Scenario[], noteText: string): string[] {
+/** Нарушения в Сценариях: «Сценарий 2: подъёмник в кадре». Если сама Заметка (или название нашего хита) о подъёмнике — слово «подъёмник» допустимо. */
+export function showroomViolations(list: Scenario[], noteText: string, want = 3): string[] {
   const aboutLift = /подъ[её]мник/i.test(noteText);
   const out: string[] = [];
   list.forEach((sc, i) => {
@@ -306,7 +306,7 @@ export function showroomViolations(list: Scenario[], noteText: string): string[]
       if (v.re.test(seen)) out.push(`Сценарий ${i + 1} «${sc.title}»: в кадре ${v.what} — в шоуруме этого нет.`);
     }
   });
-  if (list.length < 3) out.push(`Сценариев ${list.length}, а нужно 3.`);
+  if (list.length < want) out.push(`Сценариев ${list.length}, а нужно ${want}.`);
   return out;
 }
 
@@ -341,8 +341,8 @@ const clip = (s: unknown, max: number) => {
   return t.length > max ? t.slice(0, max - 1).trimEnd() + "…" : t;
 };
 
-/** Ответ ИИ → ровно 3 Сценария (лишние отбрасываются, пустые — ошибка). */
-export function parseScenarios(json: unknown): Scenario[] {
+/** Ответ ИИ → не больше want Сценариев (лишние отбрасываются, ни одного — ошибка). */
+export function parseScenarios(json: unknown, want = 3): Scenario[] {
   const list = (json as { scenarios?: unknown })?.scenarios;
   const out: Scenario[] = [];
   for (const x of Array.isArray(list) ? list : []) {
@@ -360,7 +360,7 @@ export function parseScenarios(json: unknown): Scenario[] {
       durationSec: Number.isFinite(dur) ? Math.min(180, Math.max(5, dur)) : 30,
       platforms: platforms.length ? platforms : ["tiktok", "instagram"],
     });
-    if (out.length === 3) break;
+    if (out.length === want) break;
   }
   if (out.length === 0) throw new NoteError("ИИ не написал Сценарии");
   return out;

@@ -1,4 +1,4 @@
-// Идеи → Заметки (тикет 46) по образцу prototypes/design/notes-dark.html. Остальные вкладки «Идей» — следующие тикеты.
+// Идеи → Заметки (тикет 46) по образцу prototypes/design/notes-dark.html. «Наши хиты» — hits.tsx, остальные вкладки — следующие тикеты.
 import { useEffect, useRef, useState } from "react";
 import { ApiError, ErrorMsg, Thumb, api, useApi, useToast, type Person, type ThumbInfo } from "../lib.tsx";
 
@@ -23,7 +23,7 @@ type Card = {
   voice: boolean;
 };
 type ListItem = Card & { group: string; keepUntil: string | null };
-type Scenario = {
+export type Scenario = {
   id: number;
   title: string;
   hook: string;
@@ -52,7 +52,7 @@ const MONTHS = ["янв", "фев", "мар", "апр", "мая", "июн", "и�
 const WEEK = ["вс", "пн", "вт", "ср", "чт", "пт", "сб"];
 const tone = (c: { daysUntil: number; status: string }) => (c.status === "past" ? "" : c.daysUntil === 0 ? "today" : c.daysUntil <= 7 ? "soon" : "");
 const untilTone = (c: { daysUntil: number; status: string }) => (c.status === "past" ? "d" : c.daysUntil === 0 ? "l" : c.daysUntil <= 7 ? "" : "d");
-const errText = (e: unknown) => (e instanceof ApiError ? e.message : "Сервер не отвечает");
+export const errText = (e: unknown) => (e instanceof ApiError ? e.message : "Сервер не отвечает");
 
 function dayWords(day: string): string {
   const d = new Date(`${day}T00:00:00Z`);
@@ -62,6 +62,25 @@ function dayWords(day: string): string {
 const Mic = () => (
   <svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></svg>
 );
+
+/** Вкладки «Идей»: Оператор видит только «Заметки». */
+export function IdeasTabs({ on, admin, go }: { on: "notes" | "hits"; admin: boolean; go: (to: string) => void }) {
+  const tab = (id: "notes" | "hits", label: string, to: string) => (
+    <button type="button" role="tab" aria-selected={on === id} className={on === id ? "on" : ""} onClick={() => go(to)}>{label}</button>
+  );
+  return (
+    <div className="seg" role="tablist" aria-label="Разделы Идей">
+      {tab("notes", "Заметки", "/ideas")}
+      {admin && (
+        <>
+          {tab("hits", "Наши хиты", "/ideas/hits")}
+          <button type="button" disabled title="Следующий тикет">Подборки<em>скоро</em></button>
+          <button type="button" disabled title="Следующий тикет">Все идеи<em>скоро</em></button>
+        </>
+      )}
+    </div>
+  );
+}
 
 export function IdeasScreen({ me, path, go }: { me: Person; path: string; go: (to: string) => void }) {
   const m = /^\/ideas\/notes\/(\d+)$/.exec(path);
@@ -85,16 +104,7 @@ export function IdeasScreen({ me, path, go }: { me: Person; path: string; go: (t
           <div className="sub">Заметки о событиях компании — ИИ напишет Сценарии и напомнит, когда пора снимать</div>
         </div>
         <span className="sp" />
-        <div className="seg" role="tablist" aria-label="Разделы Идей">
-          <button type="button" className="on" role="tab" aria-selected>Заметки</button>
-          {me.role === "admin" && (
-            <>
-              <button type="button" disabled title="Следующий тикет">Подборки<em>скоро</em></button>
-              <button type="button" disabled title="Следующий тикет">Наши хиты<em>скоро</em></button>
-              <button type="button" disabled title="Следующий тикет">Все идеи<em>скоро</em></button>
-            </>
-          )}
-        </div>
+        <IdeasTabs on="notes" admin={me.role === "admin"} go={go} />
       </header>
       <div className={`nx-grid${sel ? " has-sel" : ""}`}>
         <div className="nx-col">
@@ -501,7 +511,7 @@ function NoteDetail({ id, go, onChanged, show }: { id: number; go: (to: string) 
   );
 }
 
-function ScenarioCard({ s, n, onStatus, show }: { s: Scenario; n: number; onStatus: (st: Scenario["status"]) => void; show: (m: string) => void }) {
+export function ScenarioCard({ s, n, onStatus, show }: { s: Scenario; n: number; onStatus: (st: Scenario["status"]) => void; show: (m: string) => void }) {
   const label = STATUS.find(([k]) => k === s.status)![1];
   return (
     <article className={`nx-idea ${s.status === "work" ? "work" : s.status === "rejected" ? "rejected" : ""}`}>
