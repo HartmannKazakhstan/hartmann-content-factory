@@ -6,7 +6,7 @@ import { api, usePath, type Person } from "./lib.tsx";
 import { Keys } from "./screens/admin.tsx";
 import { Login, Reset, Setup, Welcome } from "./screens/auth.tsx";
 import { DevTelegram } from "./screens/devtelegram.tsx";
-import { Journal, Notifications, ServerStatus, Sessions, Soon } from "./screens/pages.tsx";
+import { Journal, Notifications, ServerStatus, NoPage, Sessions } from "./screens/pages.tsx";
 import { ArchiveScreen, Home, VideoScreen } from "./screens/videos.tsx";
 import { Upload } from "./screens/upload.tsx";
 import { ApprovalScreen } from "./screens/approval.tsx";
@@ -14,8 +14,10 @@ import { CalendarScreen } from "./screens/calendar.tsx";
 import { Settings } from "./screens/settings.tsx";
 import { Shell } from "./screens/shell.tsx";
 import { IdeasScreen } from "./screens/ideas.tsx";
+import { ReportsScreen } from "./screens/reports.tsx";
 
 const PUBLIC = ["/login", "/reset", "/welcome", "/setup", "/dev/telegram"];
+const BACK = "cf_back";
 
 function App() {
   const [path, go] = usePath();
@@ -34,13 +36,17 @@ function App() {
   // Пока нет первого Админа — ведём на установку.
   useEffect(() => {
     if (me !== "anon" || PUBLIC.some((p) => path.startsWith(p))) return;
+    // Пришёл по кнопке из Telegram без входа — после входа вернём на тот же экран.
+    if (path !== "/") sessionStorage.setItem(BACK, path);
     api("/setup/state")
       .then((s) => go(s.needed ? "/setup" : "/login"))
       .catch(() => go("/login"));
   }, [me, path, go]);
 
   const entered = () => {
-    history.replaceState(null, "", "/");
+    const back = sessionStorage.getItem(BACK) ?? "/";
+    sessionStorage.removeItem(BACK);
+    history.replaceState(null, "", /^\/(?!\/)/.test(back) ? back : "/");
     location.reload();
   };
 
@@ -65,12 +71,13 @@ function App() {
   }
   else if (path === "/calendar") screen = <CalendarScreen me={me.person} go={go} />;
   else if (path === "/ideas" || /^\/ideas\/notes\/\d+$/.test(path)) screen = <IdeasScreen me={me.person} path={path} go={go} />;
+  else if (admin && /^\/reports(\/|$)/.test(path)) screen = <ReportsScreen path={path} go={go} />;
   else if (path.startsWith("/sessions")) screen = <Sessions />;
   else if (admin && path.startsWith("/keys")) screen = <Keys />;
   else if (admin && path.startsWith("/journal")) screen = <Journal />;
   else if (admin && path.startsWith("/settings")) screen = <Settings path={path} go={go} />;
   else if (path.startsWith("/notifications")) screen = <Notifications me={me.person} go={go} onChanged={loadMe} />;
-  else screen = <Soon path={path} />;
+  else screen = <NoPage />;
 
   return (
     <Shell me={me.person} unread={me.unreadNotifications} queue={me.approvalQueue} path={path} go={go}>

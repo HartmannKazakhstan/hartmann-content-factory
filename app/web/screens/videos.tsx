@@ -8,6 +8,8 @@ import { icons } from "../icons.tsx";
 import { ApiError, ErrorMsg, Link, api, fmtTime, todayLine, Thumb, useApi, useToast, type Person, type ThumbInfo } from "../lib.tsx";
 import { Header } from "./shell.tsx";
 import { MoveSheet } from "./calendar.tsx";
+import { PubNumbers } from "./reports.tsx";
+import type { VideoStats } from "../../src/services/reports.ts";
 import { ChoiceForm, emptyChoice, choiceBody, type ChoiceState } from "./upload.tsx";
 
 type Card = {
@@ -210,6 +212,8 @@ export type VideoFull = Card & {
   texts: Texts;
   approval: Approval;
   publications: Partial<Record<Platform, Pub>>;
+  /** Цифры вышедших Публикаций (тикет 38). */
+  stats: Partial<Record<Platform, VideoStats>>;
   can: { replace: boolean; finishChoice: boolean; deleteDraft: boolean };
   /** Заметка (тикет 46): привязанная и выбор для привязки. */
   note?: { linked: { id: number; text: string; dayLabel: string; until: string } | null; choices: { id: number; label: string }[]; canChange: boolean };
@@ -589,6 +593,9 @@ function TextCard({ v, item: i, busy, act, pub, pubAct, moved, go }: { v: VideoF
       ) : (
         <div className="sub">Текст появится, когда ИИ закончит.</div>
       )}
+      {pub?.status === "published" && (v.stats[i.platform]
+        ? <PubNumbers n={v.stats[i.platform]!} />
+        : <div className="pub-n sub">Цифры появятся после ближайшего ночного сбора.</div>)}
       {pub?.status === "published" && (pub.noEditNote || pub.noDeleteNote) && (
         <div className="warn">{icon.warn}{pub.noEditNote && pub.noDeleteNote
           ? `${PLATFORM_NAMES[i.platform]}: править и удалять вышедший пост можно только в приложении.`

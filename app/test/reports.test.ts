@@ -1,12 +1,14 @@
 // Отчёты аналитики (тикет 37): сроки и периоды, сравнение, «нет данных» вместо нуля, «⏳» и досчёт, «Залетело»,
 // разбор ИИ один раз на Публикацию, сводка Админам. ИИ и Telegram — заглушки, наружу ничего не уходит.
 import { beforeEach, describe, expect, it } from "vitest";
-import { compareDays, dueReport, fmtPct, median, parseReview, periodFor, previousPeriod, reviewPrompt, totalCell, type ReportData } from "../src/domain/report.ts";
+import { noteActions } from "../src/domain/notify.ts";
+import { compareDays, dueReport, fmtPct, median, parseReview, periodFor, periodLabel, periodOf, previousPeriod, reviewPrompt, totalCell, type ReportData } from "../src/domain/report.ts";
 import { defaultSettings } from "../src/domain/settings.ts";
 import type { Platform } from "../src/domain/types.ts";
 import { addDays } from "../src/platforms/stats.ts";
-import { buildReport, reportsTick } from "../src/services/reports.ts";
-import { makeCtx, type T } from "./helpers.ts";
+import crypto from "node:crypto";
+import { buildReport, reportArchive, reportView, reportsTick } from "../src/services/reports.ts";
+import { Browser, makeApp, makeCtx, type T } from "./helpers.ts";
 
 const S = defaultSettings().report;
 const at = (day: string, time: string) => new Date(`${day}T${time}:00+05:00`);
@@ -127,7 +129,7 @@ describe("выпуск", () => {
     expect(t.telegram.outbox).toHaveLength(1);
     const m = t.telegram.outbox[0]!;
     expect(m.chatId).toBe(501);
-    expect(m.button).toEqual({ text: "Открыть в панели", url: "https://content.test/notifications" });
+    expect(m.button).toEqual({ text: "Открыть в панели", url: "https://content.test/reports/daily/2026-12-23" });
     expect(m.text).toContain("📊 Отчёт за 23.12 (ср) · сравнение с 22.12");
     expect(m.text).toContain("Instagram: 👥 8 355 (+5/−0) · 👁 600 ↑50%");
     expect(m.text).toContain("🏆 Лучшая: «Соседи»");
@@ -307,5 +309,110 @@ describe("выпуск", () => {
     expect(p).toContain("речи в видео нет");
     expect(p).not.toContain("Охват");
     expect(p).not.toMatch(/[—–]/);
+  });
+
+  // ---------- раздел «Отчёты» (тикет 38)
+
+  /** Вошедший человек: вход записан прямо в базу. */
+  const browser = async (app: Awaited<ReturnType<typeof makeApp>>, id: number) => {
+    const token = `token-${id}`;
+    t.db.prepare("INSERT INTO sessions (person_id, token_hash, created_at, last_seen_at, expires_at, user_agent, ip) VALUES (?, ?, ?, ?, '2099-01-01T00:00:00Z', 'x', '127.0.0.1')")
+      .run(id, crypto.createHash("sha256").update(token).digest("hex"), clock.toISOString(), clock.toISOString());
+    const b = new Browser(app);
+    b.cookies.cf_session = token;
+    return b;
+  };
+
+  it("API: Оператору и без входа Отчёты закрыты, Админ видит; неверные вид, дата и будущее отклоняются", async () => {
+    const app = await makeApp(t);
+    const [admin, operator, stranger] = [await browser(app, 1), await browser(app, 2), new Browser(app)];
+    for (const url of ["/api/reports", "/api/reports?kind=weekly&from=2026-12-21", "/api/reports/archive"]) {
+      expect((await stranger.get(url)).status).toBe(401);
+      expect((await operator.get(url)).status).toBe(403);
+      expect((await admin.get(url)).status).toBe(200);
+    }
+    for (const q of ["kind=yearly", "from=2026-02-30", "from=2026-12-26", "kind=weekly&from=2026-12-28"]) expect((await admin.get(`/api/reports?${q}`)).status).toBe(400);
+    await app.close();
+  });
+
+  it("любой период считается без выпуска, без ИИ и без записи в базу; «нет данных» остаётся NULL", () => {
+    connect("instagram");
+    day("instagram", "2026-12-20", { views: 100, gained: 3, lost: 5 });
+    day("instagram", "2026-12-21", { views: null, gained: null, lost: null });
+    day("instagram", "2026-12-22", { views: 0, gained: 1, lost: 0 });
+    const id = publish("instagram", "2026-12-20");
+    snap(id, "instagram", "2026-12-22", 50);
+    snap(id, "instagram", "2026-12-24", 70);
+    const v = reportView(t.ctx, "weekly", "2026-12-17"); // любой день недели — вся неделя
+    expect(v).toMatchObject({ from: "2026-12-14", to: "2026-12-20", issuedAt: null, running: false, reviews: {}, reviewState: { [id]: "none" }, nav: { prev: null, next: "2026-12-21" } });
+    expect(v.posts[0]).toMatchObject({ viewsDay2: 50, numbers: { views: 70, reach: null, takenOn: "2026-12-24" } });
+    const now = reportView(t.ctx, "weekly", "2026-12-21");
+    expect(now).toMatchObject({ running: true, pending: true, nav: { prev: "2026-12-14", next: null } });
+    expect(now.series.map((p) => [p.net, p.views])).toEqual([[null, null], [1, 0], ...Array(5).fill([null, null])]);
+    expect(now.series[0]!.missing).toEqual(["instagram"]);
+    expect(now.series[6]!.missing).toEqual([]); // день ещё не наступил
+    expect(prompts).toEqual([]);
+    expect([count("reports"), count("post_reviews"), count("notifications")]).toEqual([0, 0, 0]);
+  });
+
+  it("выпуск показывается таким, каким вышел, с готовым разбором; кнопка Уведомления и архив ведут на него", async () => {
+    connect("instagram");
+    followers("instagram", "2026-12-25", 8355);
+    day("instagram", "2026-12-23", { views: 600, gained: 5, lost: 0 });
+    const id = publish("instagram", "2026-12-23");
+    snap(id, "instagram", "2026-12-25", 10);
+    collected("2026-12-25", ["instagram"]);
+    await reportsTick(t.ctx);
+    const asked = prompts.length;
+    clock = at("2026-12-26", "08:00"); // за 24.12 ещё не вышел: без даты открывается последний выпуск
+    followers("instagram", "2026-12-26", 9000);
+    snap(id, "instagram", "2026-12-26", 40);
+    const v = reportView(t.ctx, "daily");
+    expect(v).toMatchObject({ from: "2026-12-23", issuedOn: "2026-12-25", total: { followers: 8355 }, reviewState: { [id]: "ready" } });
+    expect(v.issuedAt).not.toBeNull();
+    expect(v.reviews[id]!.advice).toBe("Начни с цифры.");
+    expect(v.posts[0]!.numbers!.views).toBe(40); // накопленные цифры — свежие
+    expect(v.series).toHaveLength(14);
+    expect(prompts).toHaveLength(asked);
+
+    expect(reportArchive(t.ctx)).toMatchObject({ more: false, items: [{ kind: "daily", from: "2026-12-23", pending: false }] });
+    expect(reportArchive(t.ctx, "weekly").items).toEqual([]);
+    const app = await makeApp(t);
+    const list = (await (await browser(app, 1)).get("/api/notifications")).json;
+    expect(list.items[0].actions).toEqual([{ label: "Открыть Отчёт", to: "/reports/daily/2026-12-23" }]);
+    await app.close();
+    expect(noteActions("report_ready", { ref: "daily:что-то" }, false)[0]!.to).toBe("/reports");
+  });
+
+  it("архив листается страницами", () => {
+    for (let i = 0; i < 25; i++) t.db.prepare("INSERT INTO reports (kind, period_from, period_to, issued_at, data, updated_at) VALUES ('daily', ?, ?, '', '{\"pending\":true}', '')").run(addDays("2026-11-01", i), addDays("2026-11-01", i));
+    const first = reportArchive(t.ctx, "daily");
+    expect([first.items.length, first.more, first.items[0]!.from, first.items[0]!.pending]).toEqual([20, true, "2026-11-25", true]);
+    const rest = reportArchive(t.ctx, "daily", first.items.at(-1)!.id);
+    expect([rest.items.length, rest.more]).toEqual([5, false]);
+  });
+
+  it("карточка Видео: цифры и «Залетело» с разбором видят автор и Админ, чужой Оператор — нет", async () => {
+    for (const [i, v] of [100, 200, 300, 400, 500].entries()) snap(publish("instagram", `2026-12-0${i + 1}`), "instagram", `2026-12-0${i + 3}`, v);
+    const hit = publish("instagram", "2026-12-21", "Хит");
+    const video = (t.db.prepare("SELECT video_id FROM publications WHERE id = ?").get(hit) as { video_id: number }).video_id;
+    t.db.prepare("UPDATE videos SET author_id = 2, status_at = '2026-12-21T07:00:00.000Z' WHERE id = ?").run(video);
+    snap(hit, "instagram", "2026-12-23", 930);
+    snap(hit, "instagram", "2026-12-25", 1200);
+    t.db.prepare("INSERT INTO post_reviews (publication_id, reasons, advice, attempts, updated_at) VALUES (?, '[\"а\",\"б\"]', 'совет', 1, '')").run(hit);
+    t.db.prepare("INSERT INTO people (id, role, display_name) VALUES (3, 'operator', 'Другой')").run();
+    const app = await makeApp(t);
+    for (const who of [1, 2]) {
+      const r = await (await browser(app, who)).get(`/api/videos/${video}`);
+      expect(r.json.stats.instagram).toMatchObject({ views: 1200, reach: null, hit: { ratio: 3.1, review: { reasons: ["а", "б"], advice: "совет" } } });
+    }
+    expect((await (await browser(app, 3)).get(`/api/videos/${video}`)).status).toBe(404);
+    await app.close();
+    expect(prompts).toEqual([]);
+  });
+
+  it("период словами", () => {
+    const l = (k: "daily" | "weekly" | "monthly", d: string) => periodLabel(k, periodOf(k, d), "2026-12-25");
+    expect([l("daily", "2026-12-23"), l("weekly", "2026-12-23"), l("weekly", "2026-12-31"), l("monthly", "2026-02-10")]).toEqual(["23 декабря (ср)", "21–27 декабря", "28 декабря – 3 января 2027", "Февраль 2026"]);
   });
 });

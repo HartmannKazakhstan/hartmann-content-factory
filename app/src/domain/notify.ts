@@ -1,6 +1,7 @@
 // «Мои уведомления» (тикеты 09, 26): какие события человек хочет получать ещё и в Telegram.
 // В панели Уведомления приходят всегда. Значения по умолчанию — таблица тикета 09.
 import { PLATFORM_NAMES } from "./settings.ts";
+import { REPORT_KINDS, reportPath, type ReportKind } from "./report.ts";
 import type { Platform, Role } from "./types.ts";
 
 export type NotifyEvent = {
@@ -69,6 +70,12 @@ export type NoteAction = { label: string; to?: string; call?: string; tone?: "p"
 /** Виды, у которых бывает «Нужно действие» (пока дело не сделано). */
 export const NEED_KINDS = ["approval_waiting", "rework", "texts_error", "publish_error", "platform_expiring", "platform_expired", "monitor_fail", "draft_reminder", "backup_error", "backup_check_fail"];
 
+/** ref Уведомления «Готов Отчёт» — «вид:начало периода»; непонятный — просто раздел. */
+function reportLink(ref: string | null | undefined): string {
+  const [kind, from] = (ref ?? "").split(":");
+  return REPORT_KINDS.includes(kind as ReportKind) && /^\d{4}-\d{2}-\d{2}$/.test(from ?? "") ? reportPath(kind as ReportKind, from!) : "/reports";
+}
+
 /**
  * Кнопки по виду Уведомления. need — дело ещё не сделано (кнопки «Повторить» и «Подключить» только тогда).
  * Первая кнопка с переходом — она же ссылка в сообщении Telegram.
@@ -105,7 +112,7 @@ export function noteActions(kind: string, r: NoteRef, need: boolean): NoteAction
     case "login_new_device":
       return [{ label: "Журнал действий", to: "/journal" }];
     case "report_ready":
-      return []; // раздел «Отчёты» — тикет 38; в ref уже лежит «вид:начало периода»
+      return [{ label: "Открыть Отчёт", to: reportLink(r.ref) }];
     case "ideas_ready":
       return [{ label: "Открыть", to: "/ideas" }];
     case "note_soon":

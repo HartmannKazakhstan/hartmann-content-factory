@@ -117,7 +117,7 @@ function authorIsOperator(ctx: Ctx, videoId: number | null): boolean {
 }
 
 /** Экраны только для Админа — Оператору кнопок на них не показываем. */
-const ADMIN_SCREENS = ["/settings", "/journal", "/approval"];
+const ADMIN_SCREENS = ["/settings", "/journal", "/approval", "/reports"];
 
 function view(ctx: Ctx, viewer: Role, r: Row, need: boolean): NoteView {
   return {

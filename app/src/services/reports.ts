@@ -1,9 +1,9 @@
 // Отчёты аналитики (тикет 37): цифры за любой период из снимков (тикет 36), выпуск по расписанию из Настроек,
 // разбор ИИ, сводка Админам и досчёт опоздавших цифр. Площадки не спрашивает, Публикации не меняет.
-import { addDays, atLocal, localDay } from "../domain/notes.ts";
+import { addDays, atLocal, isDay, localDay } from "../domain/notes.ts";
 import {
   MEDIAN_MIN, MEDIAN_POSTS, NO_CELL, RECOUNT_DAYS, REPORT_KINDS, VIRAL_AGE_DAYS, VIRAL_AGE_LAST,
-  cell, compareDays, dueReport, median, pickFocus, previousPeriod, reportSummary, reportTitle, sumKnown, totalCell,
+  cell, compareDays, dueReport, median, periodFor, periodOf, pickFocus, previousPeriod, reportPath, reportSummary, reportTitle, sumKnown, totalCell,
   type Metrics, type Period, type PlatformRow, type ReportData, type ReportKind, type ReportPost, type Review,
 } from "../domain/report.ts";
 import { TextsError } from "../domain/texts.ts";
@@ -12,10 +12,11 @@ import { dayRange } from "../platforms/stats.ts";
 import { reviewPost } from "./ai.ts";
 import { iso, type Ctx } from "./context.ts";
 import { deliver } from "./notifications.ts";
-import { activePeople } from "./people.ts";
+import { UserError, activePeople } from "./people.ts";
 import { getConnection } from "./platforms.ts";
 import { getSection } from "./settings.ts";
 import { MAX_ATTEMPTS } from "./stats.ts";
+import { thumbsOf, type Thumb } from "./thumbs.ts";
 
 type Num = number | null;
 const METRICS = ["views", "reach", "engagement"] as const;
@@ -126,9 +127,11 @@ function platformRow(ctx: Ctx, p: Platform, x: Period, prev: Period, issuedOn: s
     // Ждём обновления Buffer, снятого после конца периода; без недавних Публикаций ждать нечего.
     const alive = pubs.some((r) => publishedDay(r) >= addDays(today, -30));
     const came = !!ctx.db.prepare("SELECT 1 FROM stat_posts WHERE platform = ? AND source_updated_at >= ? LIMIT 1").get(p, startOf(addDays(x.to, 1)));
+    // Конец периода ещё не пришёл: часть недели с целой прошлой не сравниваем (тикет 38).
+    const vs = (m: (typeof METRICS)[number]) => cell(a[m], came ? b[m] : null);
     return {
       ...base, gained: { ...NO_CELL }, lost: { ...NO_CELL }, net,
-      views: cell(a.views, b.views), reach: cell(a.reach, b.reach), engagement: cell(a.engagement, b.engagement),
+      views: vs("views"), reach: vs("reach"), engagement: vs("engagement"),
       pending: waiting && alive && !came,
     };
   }
@@ -257,7 +260,7 @@ async function writeReviews(ctx: Ctx, d: ReportData): Promise<void> {
 
 // ---------- выпуск и досчёт (работник, раз в минуту)
 
-type ReportRow = { id: number; kind: ReportKind; period_from: string; period_to: string; data: string; updated_at: string };
+type ReportRow = { id: number; kind: ReportKind; period_from: string; period_to: string; issued_at: string; complete: number; data: string; updated_at: string };
 
 /** Ночной сбор за сегодня закончен у всех подключённых Площадок (снято или попытки кончились). */
 function statsDone(ctx: Ctx, today: string): boolean {
@@ -281,8 +284,7 @@ async function issue(ctx: Ctx, kind: ReportKind, period: Period): Promise<string
   if (!ins.changes) return null;
   const title = reportTitle(d);
   const body = reportSummary(d, reviewsFor(ctx, d.focus.ids));
-  // Раздел «Отчёты» появится в тикете 38, до него кнопка ведёт в ленту: там та же сводка целиком.
-  const button = { text: "Открыть в панели", url: `${ctx.config.publicUrl}/notifications` };
+  const button = { text: "Открыть в панели", url: `${ctx.config.publicUrl}${reportPath(kind, d.from)}` };
   await deliver(ctx, activePeople(ctx).filter((p) => p.role === "admin"), { kind: "report_ready", title, body, ref: `${kind}:${d.from}` },
     (who) => ctx.telegram.sendMessage(who.telegram_id!, `📊 ${title}\n\n${body}`, { button }));
   return `вышел ${title}`;
@@ -316,5 +318,146 @@ export async function reportsTick(ctx: Ctx): Promise<string[]> {
     if (line) out.push(line);
   }
   if (done) out.push(...(await recount(ctx)));
+  return out;
+}
+
+// ---------- панель (тикет 38): только чтение, ИИ и Площадки не вызываются
+
+/** Накопленные цифры Публикации по последнему снимку. */
+export type PostNumbers = { views: Num; reach: Num; engagement: Num; avgWatchSec: Num; avgWatchPct: Num; takenOn: string };
+
+function postNumbers(ctx: Ctx, id: number): PostNumbers | null {
+  return (ctx.db
+    .prepare(
+      `SELECT views, reach, engagement, avg_watch_sec AS avgWatchSec, avg_watch_pct AS avgWatchPct, taken_on AS takenOn FROM stat_posts
+       WHERE publication_id = ? AND COALESCE(views, reach, engagement) IS NOT NULL ORDER BY taken_on DESC LIMIT 1`,
+    )
+    .get(id) as PostNumbers | undefined) ?? null;
+}
+
+/** Точка графика. missing — Площадки, которые в этом ряду цифры отдают, а за этот день (ещё) нет. */
+export type DayPoint = { day: string; net: Num; views: Num; missing: Platform[] };
+/** Один день на графике не показать — для дневного берём две недели, которые им кончаются. */
+const DAILY_CHART_DAYS = 14;
+
+function daySeries(ctx: Ctx, x: Period, platforms: Platform[], today: string): DayPoint[] {
+  const days = dayRange(x.from, x.to);
+  const lines = platforms.map((p) => {
+    const rows = new Map((ctx.db.prepare("SELECT day, gained, lost, views FROM stat_days WHERE platform = ? AND day BETWEEN ? AND ?").all(p, x.from, x.to) as DayRow[]).map((r) => [r.day, r]));
+    const pubs = FROM_POSTS.includes(p) ? publications(ctx, p, startOf(addDays(x.to, 1))) : [];
+    return {
+      p,
+      points: days.map((day) => {
+        if (day >= today) return { net: null, views: null };
+        const [r, one] = [rows.get(day), { from: day, to: day }];
+        return {
+          net: NET_ONLY.includes(p) ? netBySnapshots(ctx, p, one) : r && r.gained !== null && r.lost !== null ? r.gained - r.lost : null,
+          views: FROM_POSTS.includes(p) ? fromPosts(ctx, pubs, one).views : (r?.views ?? null),
+        };
+      }),
+    };
+  });
+  const gap = (l: (typeof lines)[number], i: number) => (["net", "views"] as const).some((k) => l.points[i]![k] === null && l.points.some((c) => c[k] !== null));
+  return days.map((day, i) => ({
+    day,
+    net: sumKnown(lines.map((l) => l.points[i]!.net)),
+    views: sumKnown(lines.map((l) => l.points[i]!.views)),
+    missing: day >= today ? [] : lines.filter((l) => gap(l, i)).map((l) => l.p),
+  }));
+}
+
+/** С какого дня в базе есть хоть какие-то цифры. */
+const statsSince = (ctx: Ctx) =>
+  (ctx.db.prepare("SELECT MIN(d) AS d FROM (SELECT MIN(day) AS d FROM stat_days UNION ALL SELECT MIN(taken_on) FROM stat_followers)").get() as { d: string | null }).d;
+
+const issuedRow = (ctx: Ctx, kind: ReportKind, from: string) => ctx.db.prepare("SELECT * FROM reports WHERE kind = ? AND period_from = ?").get(kind, from) as ReportRow | undefined;
+
+/** Что открыть без даты: последний выпуск, а если его нет — период, который вышел бы сегодня. */
+function defaultPeriod(ctx: Ctx, kind: ReportKind, today: string): Period {
+  const due = periodFor(kind, today);
+  const before = previousPeriod(kind, due);
+  return !issuedRow(ctx, kind, due.from) && issuedRow(ctx, kind, before.from) ? before : due;
+}
+
+/** ready — в reviews; waiting — напишем ночью; failed — попытки кончились; none — период не выпускался, ИИ не звали. */
+export type ReviewState = "ready" | "waiting" | "failed" | "none";
+export type ReportView = Omit<ReportData, "posts"> & {
+  today: string;
+  /** Период ещё не кончился. */
+  running: boolean;
+  issuedAt: string | null;
+  posts: (ReportPost & { numbers: PostNumbers | null; thumb: Thumb | null })[];
+  reviews: Record<number, Review>;
+  reviewState: Record<number, ReviewState>;
+  series: DayPoint[];
+  since: string | null;
+  nav: { prev: string | null; next: string | null };
+};
+
+/**
+ * Отчёт для раздела «Отчёты». Выпущенный период показывается таким, каким вышел (и досчитан ночью), чтобы цифры
+ * совпадали со сводкой в Telegram; остальные считаются на лету. Ничего не пишет, ИИ не вызывает.
+ */
+export function reportView(ctx: Ctx, kindIn: unknown, fromIn?: unknown): ReportView {
+  const kind = REPORT_KINDS.find((k) => k === kindIn);
+  if (!kind) throw new UserError("Такого вида Отчёта нет");
+  if (fromIn !== undefined && !isDay(fromIn)) throw new UserError("Дата указана неверно");
+  const today = localDay(ctx.now());
+  const period = isDay(fromIn) ? periodOf(kind, fromIn) : defaultPeriod(ctx, kind, today);
+  if (period.from > today) throw new UserError("Этот период ещё не начался");
+  const row = issuedRow(ctx, kind, period.from);
+  const d = row ? (JSON.parse(row.data) as ReportData) : buildReport(ctx, kind, period);
+  const reviews = reviewsFor(ctx, d.focus.ids);
+  const due = new Set(row && !row.complete ? reviewsDue(ctx, d) : []);
+  const state = (id: number): ReviewState => (reviews.has(id) ? "ready" : due.has(id) ? "waiting" : (reviewRow(ctx, id)?.attempts ?? 0) >= REVIEW_ATTEMPTS ? "failed" : "none");
+  const thumbs = thumbsOf(ctx, [...new Set(d.posts.map((p) => p.videoId))]);
+  const chart = kind === "daily" ? { from: addDays(d.to, 1 - DAILY_CHART_DAYS), to: d.to } : { from: d.from, to: d.to };
+  const since = statsSince(ctx);
+  const next = addDays(d.to, 1);
+  return {
+    ...d,
+    today,
+    running: d.to >= today,
+    issuedAt: row?.issued_at ?? null,
+    posts: d.posts.map((p) => ({ ...p, numbers: postNumbers(ctx, p.publicationId), thumb: thumbs.get(p.videoId) ?? null })),
+    reviews: Object.fromEntries(reviews),
+    reviewState: Object.fromEntries(d.focus.ids.map((id) => [id, state(id)])),
+    series: daySeries(ctx, chart, d.rows.map((r) => r.platform), today),
+    since,
+    nav: { prev: since && d.from > since ? previousPeriod(kind, d).from : null, next: next <= today ? next : null },
+  };
+}
+
+export type ArchiveItem = { id: number; kind: ReportKind; from: string; to: string; issuedAt: string; pending: boolean };
+const ARCHIVE_PAGE = 20;
+
+/** Архив выпусков: свежие сверху, страницами (before — id последнего показанного). */
+export function reportArchive(ctx: Ctx, kindIn?: unknown, before?: number): { items: ArchiveItem[]; more: boolean } {
+  const kind = REPORT_KINDS.find((k) => k === kindIn) ?? null;
+  const rows = ctx.db
+    .prepare("SELECT id, kind, period_from, period_to, issued_at, json_extract(data, '$.pending') AS pending FROM reports WHERE (? IS NULL OR kind = ?) AND id < ? ORDER BY id DESC LIMIT ?")
+    .all(kind, kind, before ?? Number.MAX_SAFE_INTEGER, ARCHIVE_PAGE + 1) as (ReportRow & { pending: number })[];
+  return {
+    items: rows.slice(0, ARCHIVE_PAGE).map((r) => ({ id: r.id, kind: r.kind, from: r.period_from, to: r.period_to, issuedAt: r.issued_at, pending: !!r.pending })),
+    more: rows.length > ARCHIVE_PAGE,
+  };
+}
+
+/** Цифры вышедшей Публикации для карточки Видео; hit — «🚀 Залетело» по порогу из Настроек. */
+export type VideoStats = PostNumbers & { hit: { ratio: number; review: Review | null } | null };
+
+export function videoStats(ctx: Ctx, videoId: number): Partial<Record<Platform, VideoStats>> {
+  const today = localDay(ctx.now());
+  const factor = getSection(ctx, "report").viralFactor;
+  const rows = ctx.db
+    .prepare("SELECT p.id, p.video_id, p.platform, p.published_at, p.url, v.title FROM publications p JOIN videos v ON v.id = p.video_id WHERE p.video_id = ? AND p.status = 'published' AND p.published_at IS NOT NULL")
+    .all(videoId) as PubRow[];
+  const out: Partial<Record<Platform, VideoStats>> = {};
+  for (const r of rows) {
+    const n = postNumbers(ctx, r.id);
+    if (!n) continue;
+    const p = reportPost(ctx, r, factor, today);
+    out[r.platform] = { ...n, hit: p.viral ? { ratio: p.ratio!, review: reviewsFor(ctx, [r.id]).get(r.id) ?? null } : null };
+  }
   return out;
 }

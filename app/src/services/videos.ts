@@ -33,6 +33,7 @@ import { enqueueTexts, textsView } from "./texts.ts";
 import { approvalView, resubmittedWithFile } from "./approval.ts";
 import { ensureThumb, thumbsOf, type Thumb } from "./thumbs.ts";
 import { anyPublished, publicationsView } from "./publications.ts";
+import { videoStats } from "./reports.ts";
 
 export type VideoRow = {
   id: number;
@@ -401,6 +402,8 @@ export function videoView(ctx: Ctx, viewer: PersonRow, id: number) {
     texts: textsView(ctx, viewer, v),
     approval: approvalView(ctx, viewer, v),
     publications: publicationsView(ctx, viewer, v),
+    // Цифры и «🚀 Залетело» (тикет 38): видят те же, кто видит само Видео, — автор и Админ.
+    stats: videoStats(ctx, v.id),
     can: {
       replace: canReplaceFile(me, ref, anyPublished(ctx, v.id)),
       finishChoice: canFinishChoice(me, ref),

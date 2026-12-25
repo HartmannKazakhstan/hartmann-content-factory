@@ -1,4 +1,4 @@
-// Блок «Сервер», заготовки будущих разделов, «Мои входы», Журнал действий.
+// Блок «Сервер», «Мои входы», Журнал действий.
 import { Fragment, useCallback, useEffect, useState, type ReactNode } from "react";
 import { icons } from "../icons.tsx";
 import { ApiError, ErrorMsg, api, fmtTime, useApi, useToast, type Person } from "../lib.tsx";
@@ -43,21 +43,12 @@ export function ServerStatus() {
   );
 }
 
-const SOON: Record<string, [string, string]> = {
-  "/calendar": ["Календарь выхода", "Часть 7 «Слоты и Календарь»"],
-  "/reports": ["Отчёты", "этап «аналитика»"],
-  "/ideas": ["Подборки", "этап «идеи»"],
-};
-
-export function Soon({ path }: { path: string }) {
-  const [title, when] = SOON[Object.keys(SOON).find((k) => path.startsWith(k)) ?? ""] ?? ["Раздел", "следующих Частях"];
+/** Адреса нет или он только для Админа. */
+export function NoPage() {
   return (
     <main>
-      <Header title={title} />
-      <section className="card">
-        <div className="lbl"><i className="g" />Скоро</div>
-        <div className="sub" style={{ marginTop: 12 }}>Раздел появится в {when}.</div>
-      </section>
+      <Header title="Здесь ничего нет" />
+      <section className="card"><div className="sub" style={{ marginTop: 0 }}>Такого раздела нет, или его видят только Админы.</div></section>
     </main>
   );
 }

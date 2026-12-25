@@ -51,6 +51,19 @@ export function previousPeriod(kind: ReportKind, p: Period): Period {
   return { from: addDays(p.from, -n), to: addDays(p.to, -n) };
 }
 
+/** Период этого вида, в который попадает день (выбор периода в панели). */
+export function periodOf(kind: ReportKind, day: string): Period {
+  if (kind === "daily") return { from: day, to: day };
+  if (kind === "weekly") {
+    const monday = addDays(day, 1 - isoWeekday(day));
+    return { from: monday, to: addDays(monday, 6) };
+  }
+  return monthOf(day, 0);
+}
+
+/** Адрес Отчёта в панели: кнопка Telegram, кнопка Уведомления, архив. */
+export const reportPath = (kind: ReportKind, from: string) => `/reports/${kind}/${from}`;
+
 /** Пора ли выпускать: период и сколько минут прошло после назначенного времени. null — не сегодня или ещё рано. */
 export function dueReport(kind: ReportKind, s: ReportSettings, now: Date): { period: Period; minutesLate: number } | null {
   if (!s[kind].enabled) return null;
@@ -192,6 +205,18 @@ export function reportTitle(d: Pick<ReportData, "kind" | "from" | "to" | "prev">
   if (d.kind === "daily") return `Отчёт за ${fmtDay(d.from)} (${weekday(d.from)}) · сравнение с ${fmtDay(d.prev.from)}`;
   if (d.kind === "weekly") return `Отчёт за неделю ${span(d)} · сравнение с ${span(d.prev)}`;
   return `Отчёт за ${monthName(d.from)} ${d.from.slice(0, 4)} · сравнение: ${monthName(d.prev.from)}`;
+}
+
+const MONTHS_GEN = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"];
+const dayGen = (day: string) => `${Number(day.slice(8))} ${MONTHS_GEN[Number(day.slice(5, 7)) - 1]}`;
+
+/** Период словами для панели: «23 декабря (ср)», «21–27 декабря», «Декабрь 2026». Год — если не нынешний. */
+export function periodLabel(kind: ReportKind, p: Period, today: string): string {
+  const year = p.to.slice(0, 4) === today.slice(0, 4) ? "" : ` ${p.to.slice(0, 4)}`;
+  if (kind === "daily") return `${dayGen(p.from)}${year} (${weekday(p.from)})`;
+  if (kind === "weekly") return `${p.from.slice(0, 7) === p.to.slice(0, 7) ? Number(p.from.slice(8)) : `${dayGen(p.from)} `}–${p.from.slice(0, 7) === p.to.slice(0, 7) ? "" : " "}${dayGen(p.to)}${year}`;
+  const m = monthName(p.from);
+  return `${m[0]!.toUpperCase()}${m.slice(1)} ${p.from.slice(0, 4)}`;
 }
 
 function growth(r: PlatformRow): string {
