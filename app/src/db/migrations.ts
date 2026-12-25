@@ -675,4 +675,37 @@ export const migrations: Migration[] = [
       CREATE INDEX digest_videos_digest ON digest_videos (digest_id, position);
     `,
   },
+  {
+    id: 16,
+    name: "Подборка идей: разбор, Сценарии, сводка (тикет 41)",
+    sql: `
+      -- Номер выпуска в круге запросов. Раньше считали строки, но старые выпуски через год удаляются.
+      ALTER TABLE digests ADD COLUMN turn INTEGER;
+      UPDATE digests SET turn = (SELECT COUNT(*) FROM digests d WHERE d.status = 'collected' AND d.id < digests.id) WHERE status = 'collected';
+      ALTER TABLE digests ADD COLUMN summary_at TEXT;             -- сводка Админам отправлена
+
+      ALTER TABLE digest_videos ADD COLUMN reasons TEXT;          -- JSON: 2-3 причины «почему выстрелил»; NULL — разбора нет
+      ALTER TABLE digest_videos ADD COLUMN review_model TEXT;
+
+      -- Выпуск удаляется через год, идеи «В работе» и «Снято» остаются: поэтому SET NULL и ролики в based_on копией.
+      ALTER TABLE scenarios ADD COLUMN digest_id INTEGER REFERENCES digests (id) ON DELETE SET NULL;
+      ALTER TABLE scenarios ADD COLUMN based_on TEXT NOT NULL DEFAULT '[]';   -- JSON [{id, source, url, title}]
+      CREATE INDEX scenarios_digest ON scenarios (digest_id);
+
+      -- Очередь работника: issue — разбор выпуска и сводка (сбой — повтор позже, до 3 попыток), more — «Ещё идеи».
+      -- Для выпусков, собранных раньше, задач не ставим: каждая стоит денег.
+      CREATE TABLE digest_jobs (
+        id          INTEGER PRIMARY KEY,
+        digest_id   INTEGER NOT NULL REFERENCES digests (id) ON DELETE CASCADE,
+        kind        TEXT NOT NULL CHECK (kind IN ('issue', 'more')),
+        attempts    INTEGER NOT NULL DEFAULT 0,
+        run_after   TEXT,
+        created_at  TEXT NOT NULL,
+        started_at  TEXT,
+        done_at     TEXT,
+        error       TEXT
+      );
+      CREATE INDEX digest_jobs_digest ON digest_jobs (digest_id);
+    `,
+  },
 ];

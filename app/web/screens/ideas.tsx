@@ -33,6 +33,7 @@ export type Scenario = {
   platformNames: string[];
   status: "new" | "work" | "done" | "rejected";
   model: string;
+  basedOn?: { id: number; url: string; title: string }[];
   copy: string;
 };
 type View = Card & {
@@ -522,6 +523,12 @@ export function ScenarioCard({ s, n, onStatus, show }: { s: Scenario; n: number;
         <ol>{s.shots.map((x, i) => <li key={i}>{x}</li>)}</ol>
       </div>
       <div className="nx-shot"><small>Текст за кадром</small><p>{s.voiceover}</p></div>
+      {!!s.basedOn?.length && (
+        <div className="nx-shot">
+          <small>По мотивам</small>
+          {s.basedOn.map((r) => <p key={r.id}><a href={r.url} target="_blank" rel="noreferrer noopener">{r.title}</a></p>)}
+        </div>
+      )}
       <div className="nx-meta">
         <span className="tag num">{s.durationSec} с</span>
         {s.platformNames.map((p) => <span key={p} className="tag">{p}</span>)}

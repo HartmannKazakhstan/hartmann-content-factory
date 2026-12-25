@@ -1,6 +1,6 @@
 // Подборка идей: сбор и отбор (тикеты 19, 40, 45). Выпуск ставится в очередь, собирает его работник:
 // TikTok, Instagram и YouTube → отбор → текст роликов → запись одним разом.
-// Разбор ИИ, Сценарии, расписание и сводка — тикет 41.
+// Выходит по расписанию или кнопкой «Собрать сейчас»; разбор ИИ, Сценарии и сводка — services/digest-scenarios.ts (тикет 41).
 import {
   SOURCE_NAMES,
   digestCost,
@@ -14,11 +14,14 @@ import {
   type Query,
   type SourceReport,
 } from "../domain/digest.ts";
+import { DIGEST_CLAUDE_USD, DIGEST_GAP_MS, nextDigestAt } from "../domain/digest-ideas.ts";
+import { atLocal, localDay } from "../domain/notes.ts";
 import type { IdeasSettings } from "../domain/settings.ts";
 import { failure } from "../platforms/adapter.ts";
 import { apifyCredit, runsCost, scrape, searchYoutube, type ScrapeResult } from "../platforms/scrapers.ts";
 import { audit } from "./audit.ts";
 import { iso, type Ctx } from "./context.ts";
+import { digestIdeas, enqueueIssue } from "./digest-scenarios.ts";
 import { removeLeftovers, videoText, type VideoText } from "./digest-text.ts";
 import { UserError, actorOf, notifyAdmins, type PersonRow } from "./people.ts";
 import { getSection } from "./settings.ts";
@@ -41,10 +44,36 @@ type DigestRow = {
 /** Поставить выпуск в очередь. Пока один собирается, второй не ставится: каждый стоит кредита Apify. */
 export function enqueueDigest(ctx: Ctx, by: PersonRow | null, ip = ""): number {
   if (ctx.db.prepare("SELECT 1 FROM digests WHERE status IN ('queued', 'running')").get()) throw new UserError("Подборка уже собирается — подождите несколько минут");
+  if (by && manualToday(ctx)) throw new UserError("«Собрать сейчас» работает раз в сутки, сегодня уже собирали. Следующий раз завтра");
   if (!getSection(ctx, "ideas").topics.some((t) => t.enabled)) throw new UserError("Нет ни одной включённой Темы");
   const id = Number(ctx.db.prepare("INSERT INTO digests (requested_by, created_at) VALUES (?, ?)").run(by?.id ?? null, iso(ctx.now())).lastInsertRowid);
-  if (by) audit(ctx, actorOf(by, ip), "ideas", `Подборка идей: пробный сбор №${id}`);
+  if (by) audit(ctx, actorOf(by, ip), "ideas", `Подборка идей: «Собрать сейчас», выпуск №${id}`);
   return id;
+}
+
+/** Сегодня (по Астане) уже собирали кнопкой. Несобранный выпуск не считается: можно попробовать ещё раз. */
+const manualToday = (ctx: Ctx) =>
+  !!ctx.db.prepare("SELECT 1 FROM digests WHERE requested_by IS NOT NULL AND status <> 'failed' AND created_at >= ?").get(iso(atLocal(localDay(ctx.now()), 0)));
+
+/** Когда следующий выпуск по расписанию. «Собрать сейчас» — внеочередной, очередь не сдвигает. */
+function nextDigest(ctx: Ctx): Date | null {
+  const last = (where: string) => (ctx.db.prepare(`SELECT MAX(created_at) AS at FROM digests WHERE requested_by IS NULL ${where}`).get() as { at: string | null }).at;
+  const day = (at: string | null) => (at ? localDay(new Date(at)) : null);
+  const { applied_at } = ctx.db.prepare("SELECT applied_at FROM schema_migrations WHERE id = 16").get() as { applied_at: string };
+  return nextDigestAt(getSection(ctx, "ideas"), ctx.now(), {
+    lastDay: day(last("AND status <> 'failed'")),
+    triedToday: day(last("")) === localDay(ctx.now()),
+    since: new Date(`${applied_at.replace(" ", "T")}Z`),
+  });
+}
+
+/** Раз в минуту: пришло время — поставить выпуск в очередь. Идёт или только что закончился другой сбор — подождать. */
+export function digestSchedule(ctx: Ctx): number | null {
+  const at = nextDigest(ctx);
+  if (!at || at > ctx.now() || !getSection(ctx, "ideas").topics.some((t) => t.enabled)) return null;
+  const recent = iso(new Date(ctx.now().getTime() - DIGEST_GAP_MS));
+  if (ctx.db.prepare("SELECT 1 FROM digests WHERE status IN ('queued', 'running') OR finished_at > ?").get(recent)) return null;
+  return enqueueDigest(ctx, null);
 }
 
 /**
@@ -99,7 +128,7 @@ async function collect(ctx: Ctx, id: number): Promise<string> {
   const now = ctx.now();
   const deps = { fetch: ctx.fetch, secret: (n: string) => ctx.secrets.get(n), now: ctx.now };
   // Каждый собранный выпуск сдвигает круг запросов: все слова и хештеги спрашиваются по очереди.
-  const turn = (ctx.db.prepare("SELECT COUNT(*) AS n FROM digests WHERE status = 'collected'").get() as { n: number }).n;
+  const turn = (ctx.db.prepare("SELECT COALESCE(MAX(turn) + 1, 0) AS n FROM digests").get() as { n: number }).n;
   const sources: SourceReport[] = [];
   const runIds = new Map<SourceReport["source"], string[]>();
   const found: FoundVideo[] = [];
@@ -150,8 +179,9 @@ async function collect(ctx: Ctx, id: number): Promise<string> {
       ins.run(id, i + 1, v.source, v.externalId, v.url, v.query.topicId, names.get(v.query.topicId) ?? "", v.query.text, v.caption.slice(0, 5000), JSON.stringify(v.hashtags), v.author,
         v.views, v.viewsPerDay, v.likes, v.comments, v.shares, v.durationSec, v.publishedAt, v.coverUrl, texts[i]!.text, texts[i]!.from, texts[i]!.note));
     ctx.db
-      .prepare("UPDATE digests SET status = ?, error = ?, sources = ?, topics = ?, apify_usd = ?, credit_used_usd = ?, credit_max_usd = ?, finished_at = ? WHERE id = ?")
-      .run(failed ? "failed" : "collected", error, JSON.stringify(sources), JSON.stringify(topics), usd, credit?.usedUsd ?? null, credit?.maxUsd ?? null, iso(ctx.now()), id);
+      .prepare("UPDATE digests SET status = ?, error = ?, sources = ?, topics = ?, apify_usd = ?, credit_used_usd = ?, credit_max_usd = ?, finished_at = ?, turn = ? WHERE id = ?")
+      .run(failed ? "failed" : "collected", error, JSON.stringify(sources), JSON.stringify(topics), usd, credit?.usedUsd ?? null, credit?.maxUsd ?? null, iso(ctx.now()), failed ? null : turn, id);
+    if (!failed) enqueueIssue(ctx, id);
     ctx.db.exec("COMMIT");
   } catch (e) {
     ctx.db.exec("ROLLBACK");
@@ -169,23 +199,27 @@ async function collect(ctx: Ctx, id: number): Promise<string> {
 const shownKeys = (ctx: Ctx) =>
   new Set((ctx.db.prepare("SELECT source || ':' || external_id AS k FROM digest_videos").all() as { k: string }[]).map((r) => r.k));
 
-// ---------- для панели: пробный сбор в Настройках (раздел «Подборки» — тикет 42)
+// ---------- для панели: последний выпуск в Настройках (раздел «Подборки» — тикет 42)
 
 type VideoRow = {
   id: number; source: FoundVideo["source"]; url: string; topic_id: string; query: string; caption: string; author: string; views: number; views_per_day: number;
   duration_sec: number; published_at: string; transcript: string | null; transcript_from: string | null; transcript_note: string | null;
+  reasons: string | null;
 };
 
 /** Последний выпуск: как собрались Площадки, ролики по Темам. И во что обойдётся следующий. */
 export function digestView(ctx: Ctx) {
-  const cost = digestCost(getSection(ctx, "ideas"));
+  const cost = { ...digestCost(getSection(ctx, "ideas")), claudeUsd: DIGEST_CLAUDE_USD };
+  const plan = { nextAt: nextDigest(ctx)?.toISOString() ?? null, manualUsed: manualToday(ctx) };
   const d = ctx.db.prepare("SELECT * FROM digests ORDER BY id DESC LIMIT 1").get() as DigestRow | undefined;
-  if (!d) return { cost, digest: null };
+  if (!d) return { cost, ...plan, digest: null };
   const sources = JSON.parse(d.sources) as SourceReport[];
   const videos = ctx.db.prepare("SELECT * FROM digest_videos WHERE digest_id = ? ORDER BY position").all(d.id) as VideoRow[];
   return {
     cost,
+    ...plan,
     digest: {
+      ideas: digestIdeas(ctx, d.id),
       id: d.id,
       status: d.status,
       createdAt: d.created_at,
@@ -200,6 +234,7 @@ export function digestView(ctx: Ctx) {
         videos: videos.filter((v) => v.topic_id === t.id).map((v) => ({
           id: v.id, source: SOURCE_NAMES[v.source], url: v.url, caption: v.caption, author: v.author, query: v.query, views: v.views, viewsPerDay: v.views_per_day,
           durationSec: v.duration_sec, publishedAt: v.published_at, transcript: v.transcript, transcriptNote: v.transcript_note,
+          reasons: v.reasons ? (JSON.parse(v.reasons) as string[]) : [],
         })),
       })),
     },

@@ -6,7 +6,7 @@ import path from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { FoundVideo } from "../domain/digest.ts";
-import { TRANSCRIBE_MAX_BYTES, transcribe } from "./ai.ts";
+import { TRANSCRIBE_MAX_BYTES, transcribe, type AiImage } from "./ai.ts";
 import type { Ctx } from "./context.ts";
 import { getSection } from "./settings.ts";
 
@@ -106,6 +106,23 @@ async function fromAudio(ctx: Ctx, v: FoundVideo): Promise<VideoText> {
     return text ? { text, from: "audio", note: null } : { text: null, from: null, note: "в ролике нет речи" };
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+const MAX_COVER_BYTES = 3 * 1024 * 1024;
+
+/** Обложка для разбора ИИ. Вид — по первым байтам: HEIC и прочее ИИ не принимает. Не вышло — разбор идёт без неё. */
+export async function coverImage(ctx: Ctx, url: string | null): Promise<Pick<AiImage, "mime" | "data"> | null> {
+  if (!url) return null;
+  try {
+    const chunks: Buffer[] = [];
+    for await (const c of limited(await download(ctx, url), MAX_COVER_BYTES)) chunks.push(c as Buffer);
+    const b = Buffer.concat(chunks);
+    const ascii = (from: number, to: number) => b.subarray(from, to).toString("latin1");
+    const mime = b[0] === 0xff && b[1] === 0xd8 ? "image/jpeg" : ascii(1, 4) === "PNG" ? "image/png" : ascii(0, 4) === "GIF8" ? "image/gif" : ascii(0, 4) === "RIFF" && ascii(8, 12) === "WEBP" ? "image/webp" : null;
+    return mime && { mime, data: b.toString("base64") };
+  } catch {
+    return null;
   }
 }
 

@@ -464,7 +464,7 @@ describe("сбор выпуска", () => {
   });
 });
 
-describe("пробный сбор в панели", () => {
+describe("«Собрать сейчас» в панели", () => {
   let t: T;
   let app: Awaited<ReturnType<typeof makeApp>>;
   let admin: Browser;
@@ -482,7 +482,7 @@ describe("пробный сбор в панели", () => {
     expect(r.json.digest).toMatchObject({ status: "queued" });
     expect(t.fetchCalls.some((c) => c.url.includes("apify"))).toBe(false); // собирает работник
     expect((await admin.post("/api/digests")).status).toBe(400);
-    expect((t.db.prepare("SELECT summary FROM audit_log ORDER BY id DESC LIMIT 1").get() as any).summary).toBe("Подборка идей: пробный сбор №1");
+    expect((t.db.prepare("SELECT summary FROM audit_log ORDER BY id DESC LIMIT 1").get() as any).summary).toBe("Подборка идей: «Собрать сейчас», выпуск №1");
   });
 
   it("без входа — закрыто; Уведомление о сбое ведёт в Настройки", async () => {

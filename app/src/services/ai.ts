@@ -32,6 +32,10 @@ import {
   type ScenarioRequest,
   type Usage,
 } from "../domain/notes.ts";
+import {
+  DIGEST_REVIEW_SYSTEM, DIGEST_SCENARIOS, DIGEST_SYSTEM, digestPrompt, digestReviewPrompt, digestReviewSchema, digestScenarioSchema, parseDigestReviews,
+  type DigestRequest, type DigestVideo,
+} from "../domain/digest-ideas.ts";
 import { HIT_SYSTEM, cleanScenario, hitPrompt, type HitRequest } from "../domain/hits.ts";
 import { REVIEW_SYSTEM, parseReview, reviewPrompt, reviewSchema, type Review, type ReviewRequest } from "../domain/report.ts";
 import { modelUnderCap, recordClaude } from "./claude-usage.ts";
@@ -149,7 +153,27 @@ export async function writeHitScenarios(ctx: Ctx, req: HitRequest): Promise<{ sc
   return { ...r, scenarios: r.scenarios.map(cleanScenario) };
 }
 
-type ScenarioAsk = { system: string; prompt: (fix: string[]) => string; about: string; count: number; maxTokens?: number };
+/** Почему выстрелили чужие ролики (тикет 41): один запрос на весь выпуск. Модель — строка «Подборка идей». Номер ролика → причины. */
+export async function reviewDigest(ctx: Ctx, videos: DigestVideo[], images: AiImage[]): Promise<{ reasons: Map<number, string[]>; model: string }> {
+  const wanted = getSection(ctx, "models").ideas;
+  if (ctx.config.aiFake) return { reasons: new Map(videos.map((_, i) => [i + 1, ["Узнаваемая ситуация с первой секунды.", "Короткий ролик досматривают до конца."]])), model: wanted };
+  const { json, model } = await aiJson(ctx, wanted, {
+    task: "ideas", system: DIGEST_REVIEW_SYSTEM, prompt: digestReviewPrompt(videos), schema: digestReviewSchema(), name: "digest_reviews", effort: "medium", timeoutMs: 600_000, images,
+  });
+  return { reasons: parseDigestReviews(json, videos.length), model };
+}
+
+/** 3 Сценария по роликам выпуска (тикет 41). Модель — строка «Сценарии». */
+export async function writeDigestScenarios(ctx: Ctx, req: DigestRequest): Promise<{ scenarios: Scenario[]; model: string }> {
+  const wanted = getSection(ctx, "models").scenarios;
+  if (ctx.config.aiFake) return { scenarios: fakeDigestScenarios(req), model: wanted };
+  const r = await askScenarios(ctx, wanted, {
+    system: DIGEST_SYSTEM, prompt: (fix) => digestPrompt({ ...req, fix }), about: "", count: DIGEST_SCENARIOS, maxTokens: 24_000, schema: digestScenarioSchema(),
+  });
+  return { ...r, scenarios: r.scenarios.map(cleanScenario) };
+}
+
+type ScenarioAsk = { schema?: object; system: string; prompt: (fix: string[]) => string; about: string; count: number; maxTokens?: number };
 
 async function askScenarios(ctx: Ctx, wanted: string, o: ScenarioAsk): Promise<{ scenarios: Scenario[]; model: string }> {
   // До 2 повторов, если в кадре то, чего нет в шоуруме; после — отдаём лучший из ответов.
@@ -160,7 +184,7 @@ async function askScenarios(ctx: Ctx, wanted: string, o: ScenarioAsk): Promise<{
       task: "scenarios",
       system: o.system,
       prompt: o.prompt(fix),
-      schema: scenarioSchema(),
+      schema: o.schema ?? scenarioSchema(),
       name: "scenarios",
       effort: "high",
       timeoutMs: 600_000,
@@ -182,17 +206,20 @@ export async function reviewPost(ctx: Ctx, req: ReviewRequest): Promise<{ review
   return { review: parseReview(json), model };
 }
 
-type AiCall = { task: string; system: string; prompt: string; schema: object; name: string; effort: "low" | "medium" | "high"; timeoutMs?: number; maxTokens?: number };
+/** Картинка к запросу: подпись к ней, вид и base64. */
+export type AiImage = { label: string; mime: "image/jpeg" | "image/png" | "image/webp" | "image/gif"; data: string };
+
+type AiCall = { images?: AiImage[]; task: string; system: string; prompt: string; schema: object; name: string; effort: "low" | "medium" | "high"; timeoutMs?: number; maxTokens?: number };
 
 /** Запрос к выбранной модели; у Claude — с учётом Потолка (model — какая модель ответила на самом деле). */
 async function aiJson(ctx: Ctx, wanted: string, c: AiCall): Promise<{ json: unknown; model: string }> {
-  if (providerOf(wanted) !== "anthropic") return { json: await openaiJson(ctx, wanted, c.prompt, c.schema, c.system, c.name), model: wanted };
+  if (providerOf(wanted) !== "anthropic") return { json: await openaiJson(ctx, wanted, c.prompt, c.schema, c.system, c.name, c.images), model: wanted };
   const model = modelUnderCap(ctx, wanted);
   return { json: await claudeJson(ctx, model, wanted, c), model };
 }
 
 /** OpenAI Responses API со строгой JSON-схемой (Structured Outputs). */
-async function openaiJson(ctx: Ctx, model: string, prompt: string, schema: object, system = SYSTEM_PROMPT, name = "post_texts"): Promise<unknown> {
+async function openaiJson(ctx: Ctx, model: string, prompt: string, schema: object, system = SYSTEM_PROMPT, name = "post_texts", images: AiImage[] = []): Promise<unknown> {
   const key = keyOf(ctx, "openai");
   const body = await openai(ctx, "https://api.openai.com/v1/responses", {
     method: "POST",
@@ -201,7 +228,12 @@ async function openaiJson(ctx: Ctx, model: string, prompt: string, schema: objec
       model,
       input: [
         { role: "system", content: system },
-        { role: "user", content: prompt },
+        {
+          role: "user",
+          content: images.length
+            ? [...images.flatMap((i) => [{ type: "input_text", text: i.label }, { type: "input_image", image_url: `data:${i.mime};base64,${i.data}`, detail: "low" }]), { type: "input_text", text: prompt }]
+            : prompt,
+        },
       ],
       text: { format: { type: "json_schema", name, schema, strict: true } },
     }),
@@ -236,7 +268,7 @@ async function claudeJson(ctx: Ctx, model: string, wanted: string, c: AiCall): P
       max_tokens: c.maxTokens ?? 16_000,
       output_config: { effort: c.effort, format: jsonSchemaOutputFormat(c.schema as any, { transform: false }) },
       system: c.system,
-      messages: [{ role: "user", content: c.prompt }],
+      messages: [{ role: "user", content: c.images?.length ? withImages(c.images, c.prompt) : c.prompt }],
     });
     if (msg.usage) await recordClaude(ctx, { task: c.task, model, wanted, usage: msg.usage as Usage });
     if (msg.stop_reason === "refusal") throw new TextsError("Claude отказался писать текст");
@@ -251,6 +283,14 @@ async function claudeJson(ctx: Ctx, model: string, wanted: string, c: AiCall): P
     throw new TextsError(`Claude: ${(e as Error).message.slice(0, 200)}`);
   }
 }
+
+const withImages = (images: AiImage[], prompt: string): Anthropic.ContentBlockParam[] => [
+  ...images.flatMap((i): Anthropic.ContentBlockParam[] => [
+    { type: "text", text: i.label },
+    { type: "image", source: { type: "base64", media_type: i.mime, data: i.data } },
+  ]),
+  { type: "text", text: prompt },
+];
 
 /** Пробный запрос для экрана «Ключи»: список моделей (бесплатно). */
 export async function probeAnthropic(ctx: Ctx): Promise<{ ok: boolean; message: string }> {
@@ -305,5 +345,19 @@ function fakeHitScenarios(req: HitRequest): Scenario[] {
     voiceover: "Ответ за пять секунд. Проверь себя.",
     durationSec: 20 + i * 5,
     platforms: ["tiktok", "instagram", "youtube"],
+  }));
+}
+
+/** Заглушка Сценариев Подборки (AI_FAKE=1). */
+function fakeDigestScenarios(req: DigestRequest): Scenario[] {
+  const n = req.existing.length;
+  return ["Фейс-контроль для сканеров", "Если бы сканер умел говорить", "Клиент: я сразу знал, что сломалось"].map((title, i) => ({
+    title: `${title} · вариант ${n + i + 1}`,
+    hook: "Крупно экран сканера и надпись: «Угадай ошибку»",
+    shots: ["Сотрудник у витрины со сканерами", "Крупно экран прибора", "Сотрудник отвечает в камеру"],
+    voiceover: "Сканер всё помнит. Даже то, о чём клиент молчит.",
+    durationSec: 25 + i * 5,
+    platforms: ["tiktok", "instagram"],
+    basedOn: [(i % req.videos.length) + 1],
   }));
 }

@@ -115,7 +115,8 @@ export function noteActions(kind: string, r: NoteRef, need: boolean): NoteAction
     case "report_ready":
       return [{ label: "Открыть Отчёт", to: reportLink(r.ref) }];
     case "ideas_ready":
-      return [{ label: "Открыть", to: "/ideas" }];
+      // Последний выпуск пока открывается в Настройках; вкладка «Подборки» — тикет 42.
+      return [{ label: "Открыть в панели", to: "/settings/ideas" }];
     case "ideas_error":
       return [{ label: "Подборка идей", to: "/settings/ideas" }];
     case "note_soon":

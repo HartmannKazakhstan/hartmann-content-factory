@@ -12,7 +12,8 @@ import { makeMissingThumbs } from "./services/thumbs.ts";
 import { backupTick } from "./services/backup.ts";
 import { statsTick } from "./services/stats.ts";
 import { reportsTick } from "./services/reports.ts";
-import { resetStaleDigests, runNextDigest } from "./services/digests.ts";
+import { cleanupDigests, resetStaleDigestJobs, runNextDigestJob } from "./services/digest-scenarios.ts";
+import { digestSchedule, resetStaleDigests, runNextDigest } from "./services/digests.ts";
 import { deleteOldVideoFiles } from "./services/storage.ts";
 import { cleanupNotes, noteReminders, resetStaleScenarioJobs, runNextScenarioJob } from "./services/notes.ts";
 import { resetStaleHitJobs, runNextHitJob } from "./services/hit-scenarios.ts";
@@ -56,15 +57,15 @@ const texts = async () => {
 timers.push(setInterval(texts, 3000));
 
 // Заметки (тикет 46): очередь Сценариев, напоминания «Пора снимать» и в день события, хранение год.
-const staleScen = resetStaleScenarioJobs(ctx) + resetStaleHitJobs(ctx);
+const staleScen = resetStaleScenarioJobs(ctx) + resetStaleHitJobs(ctx) + resetStaleDigestJobs(ctx);
 if (staleScen) console.log(`сценарии: возвращено в очередь после перезапуска — ${staleScen}`);
 let scenBusy = false;
 const scenarios = async () => {
   if (scenBusy) return;
   scenBusy = true;
   try {
-    // Заметки первыми: их ждёт человек. Наши хиты (тикет 47) — из Отчёта, следом.
-    while ((await runNextScenarioJob(ctx)) || (await runNextHitJob(ctx))) {
+    // Заметки первыми: их ждёт человек. Наши хиты (тикет 47) и Подборка (тикет 41) — следом.
+    while ((await runNextScenarioJob(ctx)) || (await runNextHitJob(ctx)) || (await runNextDigestJob(ctx))) {
       /* следующая задача */
     }
   } catch (e) {
@@ -90,8 +91,10 @@ const notesHourly = () => {
   try {
     const n = cleanupNotes(ctx);
     if (n) console.log(`заметки: удалено прошедших больше года назад без Видео — ${n}`);
+    const d = cleanupDigests(ctx);
+    if (d) console.log(`подборка: удалено выпусков старше года — ${d}`);
   } catch (e) {
-    console.error("заметки: чистка не удалась", e);
+    console.error("заметки и подборка: чистка не удалась", e);
   }
 };
 timers.push(setTimeout(reminders, 15_000), setInterval(reminders, 60_000), setTimeout(notesHourly, 50_000), setInterval(notesHourly, 3600_000));
@@ -193,7 +196,7 @@ const reports = async () => {
 };
 timers.push(setTimeout(reports, 120_000), setInterval(reports, 60_000));
 
-// Подборка идей (тикет 40): сбор роликов по очереди digests. Сам по расписанию не запускается (тикет 41).
+// Подборка идей (тикет 40): сбор роликов по очереди digests; раз в N дней выпуск ставится сам (тикет 41).
 let digestBusy = false;
 const digests = async () => {
   if (digestBusy) return;
@@ -210,7 +213,15 @@ const digests = async () => {
 resetStaleDigests(ctx)
   .then((n) => n && console.log(`подборка: прервано перезапуском выпусков — ${n}`))
   .catch((e) => console.error("подборка: сбой", e));
-timers.push(setInterval(digests, 5000));
+const digestPlan = () => {
+  try {
+    const id = digestSchedule(ctx);
+    if (id) console.log(`подборка: выпуск №${id} по расписанию`);
+  } catch (e) {
+    console.error("подборка: расписание", e);
+  }
+};
+timers.push(setInterval(digests, 5000), setInterval(digestPlan, 60_000));
 
 // Хранение (тикет 33): файлы Видео старше срока после Завершено / Отклонено / Отозвано — раз в час.
 const storage = async () => {

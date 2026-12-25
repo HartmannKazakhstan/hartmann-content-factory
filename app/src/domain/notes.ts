@@ -175,6 +175,8 @@ export type Scenario = {
   voiceover: string;
   durationSec: number;
   platforms: Platform[];
+  /** Номера чужих роликов, на которые опирается (только Подборка идей). */
+  basedOn?: number[];
 };
 
 /** Сценарий текстом — для «Скопировать». */
@@ -359,6 +361,7 @@ export function parseScenarios(json: unknown, want = 3): Scenario[] {
       voiceover: clip(x?.voiceover, 800),
       durationSec: Number.isFinite(dur) ? Math.min(180, Math.max(5, dur)) : 30,
       platforms: platforms.length ? platforms : ["tiktok", "instagram"],
+      ...(Array.isArray(x?.based_on) ? { basedOn: [...new Set<number>(x.based_on.map(Number))] } : {}),
     });
     if (out.length === want) break;
   }

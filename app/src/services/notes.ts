@@ -70,6 +70,8 @@ export type ScenarioRow = {
   source: string;
   note_id: number | null;
   hit_id: number | null;
+  digest_id: number | null;
+  based_on: string;
   title: string;
   hook: string;
   shots: string;
@@ -291,15 +293,21 @@ export async function runNextScenarioJob(ctx: Ctx): Promise<boolean> {
 export const rejectedIdeas = (ctx: Ctx) =>
   ctx.db.prepare("SELECT title, hook FROM scenarios WHERE status = 'rejected' ORDER BY updated_at DESC LIMIT 20").all() as { title: string; hook: string }[];
 
-/** Записать Сценарии к Заметке или Нашему хиту (тикет 47). */
-export function putScenarios(ctx: Ctx, to: { noteId: number } | { hitId: number }, list: Scenario[], model: string): void {
+/** Чужой ролик, на который опирается Сценарий Подборки. Копия: сам выпуск через год удалится. */
+export type ScenarioRef = { id: number; source: string; url: string; title: string };
+
+/** Записать Сценарии к Заметке, Нашему хиту (тикет 47) или выпуску Подборки (тикет 41; refs — ролики по порядку номеров). */
+export function putScenarios(ctx: Ctx, to: { noteId: number } | { hitId: number } | { digestId: number; refs: ScenarioRef[] }, list: Scenario[], model: string): void {
   const now = iso(ctx.now());
-  const [source, noteId, hitId] = "noteId" in to ? ["note", to.noteId, null] : ["hit", null, to.hitId];
+  const source = "noteId" in to ? "note" : "hitId" in to ? "hit" : "digest";
+  const ids = [("noteId" in to && to.noteId) || null, ("hitId" in to && to.hitId) || null, ("digestId" in to && to.digestId) || null];
+  const refs = "refs" in to ? to.refs : [];
   const put = ctx.db.prepare(
-    `INSERT INTO scenarios (source, note_id, hit_id, title, hook, shots, voiceover, duration_sec, platforms, model, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO scenarios (source, note_id, hit_id, digest_id, based_on, title, hook, shots, voiceover, duration_sec, platforms, model, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   );
-  for (const s of list) put.run(source, noteId, hitId, s.title, s.hook, JSON.stringify(s.shots), s.voiceover, s.durationSec, JSON.stringify(s.platforms), model, now, now);
+  const basedOn = (s: Scenario) => JSON.stringify((s.basedOn ?? []).flatMap((n) => refs[n - 1] ?? []));
+  for (const s of list) put.run(source, ...ids, basedOn(s), s.title, s.hook, JSON.stringify(s.shots), s.voiceover, s.durationSec, JSON.stringify(s.platforms), model, now, now);
 }
 
 async function runScenarioJob(ctx: Ctx, job: JobRow): Promise<void> {
@@ -515,7 +523,7 @@ export function listNotes(ctx: Ctx, viewer: PersonRow, tab: "ahead" | "archive")
   return { items, ahead, me: { id: viewer.id, role: viewer.role } };
 }
 
-/** Сценарий для панели: одинаковый у Заметок и Наших хитов. */
+/** Сценарий для панели: одинаковый у Заметок, Наших хитов и Подборки (basedOn — только у неё). */
 export function scenarioItem(s: ScenarioRow) {
   const sc: Scenario = { title: s.title, hook: s.hook, shots: JSON.parse(s.shots), voiceover: s.voiceover, durationSec: s.duration_sec, platforms: JSON.parse(s.platforms) as Platform[] };
   return {
@@ -524,6 +532,7 @@ export function scenarioItem(s: ScenarioRow) {
     platformNames: PLATFORMS.filter((p) => sc.platforms.includes(p)).map((p) => PLATFORM_NAMES[p]),
     status: s.status,
     model: s.model,
+    basedOn: JSON.parse(s.based_on) as ScenarioRef[],
     copy: scenarioText(sc),
   };
 }
