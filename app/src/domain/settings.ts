@@ -277,7 +277,7 @@ export function defaultSettings(): Settings {
       actorTiktok: "xmolodtsov/tiktok-search-scraper",
       actorInstagram: "seemuapps/instagram-keyword-posts-scraper",
       queriesTiktok: 20,
-      queriesInstagram: 10,
+      queriesInstagram: 5,
       queriesYoutube: 15,
       runItemsTiktok: 100,
       runItemsInstagram: 50,

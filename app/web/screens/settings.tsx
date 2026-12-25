@@ -627,7 +627,7 @@ function Ideas({ value: s, set, dirty }: { value: IdeasSettings; set: (fn: (v: I
                       {Object.entries(SCRAPERS[id]).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
                     </select>
                   </Field>
-                  <Field label="Запросов на выпуск" hint="остальные слова — в следующих выпусках"><input type="text" className="num" {...num(`queries${p}`)} /></Field>
+                  <Field label="Запросов на выпуск" hint={s[`actor${p}`].startsWith("seemuapps/") ? "бесплатно до 5: один запуск" : "остальные слова — в следующих выпусках"}><input type="text" className="num" {...num(`queries${p}`)} /></Field>
                   <Field label="Роликов за один запуск" hint={`бесплатно до ${id === "tiktok" ? 100 : 50}`}><input type="text" className="num" {...num(`runItems${p}`)} /></Field>
                   <Field label="Предел суммы запуска" hint="$"><input type="text" className="num" {...num(`runCap${p}Usd`)} /></Field>
                 </div>

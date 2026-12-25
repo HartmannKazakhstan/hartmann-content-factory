@@ -166,8 +166,8 @@ export function digestNotes(list: SourceReport[]): string[] {
 const PRICE_PER_QUERY: Record<string, (perWord: number) => number> = {
   "xmolodtsov/tiktok-search-scraper": (n) => n * 0.0003,
   "apidojo/tiktok-scraper": (n) => n * 0.0003,
-  // 10 свежих роликов ≈ 4 страницы поиска по $0,0045.
-  "seemuapps/instagram-keyword-posts-scraper": (n) => n * 0.0015 + Math.ceil(n * 0.4) * 0.0045,
+  // Первый настоящий сбор: 41 ролик ≈ 31 страница поиска по $0,0045 (проба 39 на одном слове показывала вдвое меньше).
+  "seemuapps/instagram-keyword-posts-scraper": (n) => n * 0.0015 + Math.ceil(n * 0.75) * 0.0045,
   "apidojo/instagram-scraper": (n) => n * 0.0005,
 };
 /** У этих сборщиков один запуск = один запрос: предел роликов у них общий на запуск, а хештег не подписан. */
@@ -175,6 +175,16 @@ export const oneQueryPerRun = (actor: string) => actor.startsWith("apidojo/");
 
 export function queriesPerRun(actor: string, runItems: number, perWord: number): number {
   return oneQueryPerRun(actor) ? 1 : Math.max(1, Math.floor(runItems / perWord));
+}
+
+/** Бесплатный сборщик Instagram: следующий запуск — не раньше чем через 30 минут, второй подряд приходит пустым. */
+const ONE_RUN_PER_DIGEST = "seemuapps/instagram-keyword-posts-scraper";
+
+/** Запросов Площадки на выпуск: сколько задано в Настройках, но не больше, чем сборщик успеет за разрешённые запуски. */
+export function queriesFor(s: IdeasSettings, source: SourceId): number {
+  if (source === "youtube") return s.queriesYoutube;
+  if (source === "tiktok") return s.queriesTiktok;
+  return s.actorInstagram === ONE_RUN_PER_DIGEST ? Math.min(s.queriesInstagram, queriesPerRun(s.actorInstagram, s.runItemsInstagram, s.perWord)) : s.queriesInstagram;
 }
 
 /** Сколько примерно спишет Apify за один выпуск и больше какой суммы не спишет точно. */
@@ -187,7 +197,7 @@ export function digestCost(s: IdeasSettings): { usd: number; maxUsd: number } {
     usd += Math.min(max, n * (PRICE_PER_QUERY[actor]?.(s.perWord) ?? 0));
     maxUsd += max;
   };
-  if (s.tiktok) add(s.actorTiktok, s.queriesTiktok, s.runItemsTiktok, s.runCapTiktokUsd, true);
-  if (s.instagram) add(s.actorInstagram, s.queriesInstagram, s.runItemsInstagram, s.runCapInstagramUsd, s.instagramTags);
+  if (s.tiktok) add(s.actorTiktok, queriesFor(s, "tiktok"), s.runItemsTiktok, s.runCapTiktokUsd, true);
+  if (s.instagram) add(s.actorInstagram, queriesFor(s, "instagram"), s.runItemsInstagram, s.runCapInstagramUsd, s.instagramTags);
   return { usd, maxUsd };
 }

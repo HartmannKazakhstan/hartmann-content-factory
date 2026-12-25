@@ -153,7 +153,7 @@ describe("критерии 1 и 3: вкладки сохраняют значе�
     const s = r.json.settings;
     expect(s.platforms.youtube).toMatchObject({ enabled: true, language: "ru", slots: [] });
     expect(s.report).toMatchObject({ daily: { enabled: true, time: "09:00" }, weekly: { weekday: 1 }, viralFactor: 2 });
-    expect(s.ideas).toMatchObject({ everyDays: 3, time: "10:00", freshDays: 7, minViews: 10000, perWord: 10, queriesTiktok: 20, queriesInstagram: 10 });
+    expect(s.ideas).toMatchObject({ everyDays: 3, time: "10:00", freshDays: 7, minViews: 10000, perWord: 10, queriesTiktok: 20, queriesInstagram: 5 });
     expect(s.models).toEqual({ transcribe: "gpt-transcribe", texts: "claude-opus-5-6", report: "claude-opus-5-6", ideas: "claude-fable-5-2", scenarios: "claude-fable-5-2", notes: "claude-sonnet-5-6", claudeCapUsd: 30 });
     expect(s.storage).toMatchObject({ deleteAfterDays: 30, lowDiskGb: 5 });
     expect(r.json.admins).toHaveLength(1);

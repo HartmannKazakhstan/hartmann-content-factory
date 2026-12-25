@@ -2,7 +2,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import { beforeEach, describe, expect, it } from "vitest";
-import { BROAD_TAGS, aboutAuto, digestCost, digestNotes, pickQueries, selectVideos, viewsPerDay, type FoundVideo, type SourceReport } from "../src/domain/digest.ts";
+import { BROAD_TAGS, aboutAuto, digestCost, digestNotes, pickQueries, queriesFor, selectVideos, viewsPerDay, type FoundVideo, type SourceReport } from "../src/domain/digest.ts";
 import { SCRAPERS, defaultSettings, type IdeasSettings, type Topic } from "../src/domain/settings.ts";
 import { SCRAPER_FORMATS, isoSeconds } from "../src/platforms/scrapers.ts";
 import { removeLeftovers, safeUrl, vttText } from "../src/services/digest-text.ts";
@@ -41,6 +41,13 @@ describe("запросы на выпуск", () => {
     expect(phrases).toHaveLength(6);
     expect([...texts(20, 0), ...texts(20, 1)]).toEqual(expect.arrayContaining(phrases));
     expect([0, 1, 2].flatMap((t) => texts(10, t))).toEqual(expect.arrayContaining(phrases));
+  });
+
+  it("Instagram, 5 запросов: Темы по очереди, все направления за 2 выпуска, весь список — без пропусков", () => {
+    const { queriesInstagram } = defaultSettings().ideas;
+    for (let t = 0; t < 40; t++) expect(new Set([t, t + 1].flatMap((n) => pickQueries(topics, queriesInstagram, n).map((q) => q.topicId))).size).toBe(8);
+    const turns = (want: string[]) => { const got = new Set<string>(); for (let t = 0; t < 99; t++) { texts(queriesInstagram, t).forEach((x) => got.add(x)); if (want.every((x) => got.has(x))) return t + 1; } };
+    expect([turns(on.flatMap((t) => t.phrases)), turns(on.flatMap((t) => [...t.phrases, ...t.tags]))]).toEqual([5, 20]);
   });
 
   it("порядок в Теме: фразы, затем слова и хештеги вперемежку", () => {
@@ -146,7 +153,8 @@ describe("мелочи", () => {
   it("10 выпусков по умолчанию укладываются в бесплатные $5, даже по пределам; Starter — по запросу на запуск", () => {
     const s = defaultSettings().ideas;
     const c = digestCost(s);
-    expect(c.usd).toBeCloseTo(0.39, 2);
+    expect(c.usd).toBeCloseTo(0.26, 2);
+    expect(c.maxUsd).toBeCloseTo(0.28, 2);
     expect(c.maxUsd * 10 + 0.09).toBeLessThan(5);
     const paid = digestCost({ ...s, actorTiktok: "apidojo/tiktok-scraper", actorInstagram: "apidojo/instagram-scraper", queriesTiktok: 30, queriesInstagram: 30 });
     expect(paid.usd).toBeCloseTo(0.24, 2);
@@ -279,11 +287,21 @@ describe("сбор выпуска", () => {
     const tt = x.runs.filter((r) => r.actor === "xmolodtsov/tiktok-search-scraper");
     const ig = x.runs.filter((r) => r.actor === "seemuapps/instagram-keyword-posts-scraper");
     expect(tt.map((r) => r.input.keywords.length)).toEqual([10, 10]);
-    expect(ig.map((r) => r.input.keywords.length)).toEqual([5, 5]);
+    expect(ig.map((r) => r.input.keywords.length)).toEqual([5]);
     expect(tt[0]!.input).toMatchObject({ maxItems: 100, maxItemsPerKeyword: 10, dateRange: "THIS_WEEK" });
     expect(ig[0]!.input).toMatchObject({ maxPostsPerKeyword: 10, dateFrom: "7 days" });
     expect(tt[0]!.query.get("maxTotalChargeUsd")).toBe("0.04");
     expect(ig[0]!.query.get("maxTotalChargeUsd")).toBe("0.2");
+  });
+
+  it("бесплатный Instagram — один запуск на выпуск, даже если в Настройках запросов больше: второй подряд он не выполняет", async () => {
+    const x = setup(defaultSettings().ideas.topics, { queriesInstagram: 10 });
+    x.net.instagram = (w) => [igRow(w[0]!, w[0]!)];
+    const { d } = await x.collect();
+    expect(x.runs.filter((r) => r.actor.includes("instagram")).map((r) => r.input.keywords.length)).toEqual([5]);
+    expect(d.sources.find((r) => r.source === "instagram")).toMatchObject({ status: "ok", queries: 5 });
+    const s = defaultSettings().ideas;
+    expect(queriesFor({ ...s, queriesInstagram: 30, actorInstagram: "apidojo/instagram-scraper" }, "instagram")).toBe(30);
   });
 
   it("платный сборщик apidojo — выбором в Настройках: один запрос на запуск, пустое слово — не сбой", async () => {
@@ -459,7 +477,7 @@ describe("пробный сбор в панели", () => {
   it("Админ видит цену и ставит выпуск в очередь; второй, пока идёт первый, — нельзя; в Журнале строка", async () => {
     const before = await admin.get("/api/digests/last");
     expect(before.json).toMatchObject({ digest: null });
-    expect(before.json.cost.usd).toBeCloseTo(0.39, 2);
+    expect(before.json.cost.usd).toBeCloseTo(0.26, 2);
     const r = await admin.post("/api/digests");
     expect(r.json.digest).toMatchObject({ status: "queued" });
     expect(t.fetchCalls.some((c) => c.url.includes("apify"))).toBe(false); // собирает работник

@@ -8,6 +8,7 @@ import {
   isHit,
   missed,
   pickQueries,
+  queriesFor,
   selectVideos,
   type FoundVideo,
   type Query,
@@ -103,13 +104,12 @@ async function collect(ctx: Ctx, id: number): Promise<string> {
   const runIds = new Map<SourceReport["source"], string[]>();
   const found: FoundVideo[] = [];
 
-  const limits = { tiktok: s.queriesTiktok, instagram: s.queriesInstagram, youtube: s.queriesYoutube };
   for (const source of ["tiktok", "instagram", "youtube"] as const) {
     if (!s[source]) {
       sources.push({ source, status: "off", queries: 0, received: 0, hits: 0, usd: null, error: null });
       continue;
     }
-    const queries = pickQueries(s.topics, limits[source], turn, source !== "instagram" || s.instagramTags);
+    const queries = pickQueries(s.topics, queriesFor(s, source), turn, source !== "instagram" || s.instagramTags);
     if (!queries.length) {
       sources.push({ source, status: "failed", queries: 0, received: 0, hits: 0, usd: null, error: "нечего искать: нет фраз, слов и хештегов во включённых Темах" });
       continue;
