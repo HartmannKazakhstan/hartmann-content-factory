@@ -617,7 +617,7 @@ function Ideas({ value: s, set, dirty }: { value: IdeasSettings; set: (fn: (v: I
           const name = PLATFORM_NAMES[id];
           return (
             <div key={p} className="stack" style={{ gap: 12, marginTop: 16 }}>
-              <Row title={`Собирать ${name}`} hint="выключено — вместо него запасной YouTube">
+              <Row title={`Собирать ${name}`} hint="выключено — его места в выпуске займут остальные">
                 <Toggle label={`Собирать ${name}`} on={s[id]} onChange={(v) => up({ [id]: v })} />
               </Row>
               {s[id] && (
@@ -635,6 +635,16 @@ function Ideas({ value: s, set, dirty }: { value: IdeasSettings; set: (fn: (v: I
             </div>
           );
         })}
+        <div className="stack" style={{ gap: 12, marginTop: 16 }}>
+          <Row title="Собирать YouTube" hint="Shorts и ролики до 3 минут, бесплатно, без расшифровки">
+            <Toggle label="Собирать YouTube" on={s.youtube} onChange={(youtube) => up({ youtube })} />
+          </Row>
+          {s.youtube && (
+            <div className="g2">
+              <Field label="Поисков на выпуск" hint="Google даёт 100 в сутки"><input type="text" className="num" {...num("queriesYoutube")} /></Field>
+            </div>
+          )}
+        </div>
         {s.instagram && (
           <Row title="Хештеги в Instagram" hint="выключите, если сборщик по хештегам ничего не находит">
             <Toggle label="Хештеги в Instagram" on={s.instagramTags} onChange={(instagramTags) => up({ instagramTags })} />
@@ -642,9 +652,6 @@ function Ideas({ value: s, set, dirty }: { value: IdeasSettings; set: (fn: (v: I
         )}
         <Row title="Общие хештеги: только про авто" hint="ролик по #pov, #скетч, #алматы берём, если в подписи есть слова про авто или сервис">
           <Toggle label="Общие хештеги: только про авто" on={s.autoOnly} onChange={(autoOnly) => up({ autoOnly })} />
-        </Row>
-        <Row title="Запасной YouTube" hint="если TikTok или Instagram в этот раз не собрались">
-          <Toggle label="Запасной YouTube" on={s.youtubeFallback} onChange={(youtubeFallback) => up({ youtubeFallback })} />
         </Row>
       </details>
     </section>

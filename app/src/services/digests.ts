@@ -1,5 +1,5 @@
 // Подборка идей: сбор и отбор (тикеты 19, 40, 45). Выпуск ставится в очередь, собирает его работник:
-// TikTok и Instagram → (не собрались) запасной YouTube → отбор → текст роликов → запись одним разом.
+// TikTok, Instagram и YouTube → отбор → текст роликов → запись одним разом.
 // Разбор ИИ, Сценарии, расписание и сводка — тикет 41.
 import {
   SOURCE_NAMES,
@@ -9,7 +9,6 @@ import {
   missed,
   pickQueries,
   selectVideos,
-  youtubeQueries,
   type FoundVideo,
   type Query,
   type SourceReport,
@@ -87,6 +86,12 @@ function report(source: SourceReport["source"], queries: Query[], r: ScrapeResul
   };
 }
 
+/** YouTube: английские слова, а также фразы и хештеги без кириллицы ищем по всему миру, остальное — в Казахстане (тикет 19). */
+function withoutRegion(s: IdeasSettings, queries: Query[]): Set<string> {
+  const local = new Set(s.topics.flatMap((t) => [t.ru, t.kz]).filter(Boolean));
+  return new Set(queries.map((q) => q.text).filter((x) => !local.has(x) && !/\p{Script=Cyrillic}/u.test(x)));
+}
+
 async function collect(ctx: Ctx, id: number): Promise<string> {
   ctx.secrets.reload(); // токены могли ввести или продлить в панели
   const s = getSection(ctx, "ideas");
@@ -98,29 +103,21 @@ async function collect(ctx: Ctx, id: number): Promise<string> {
   const runIds = new Map<SourceReport["source"], string[]>();
   const found: FoundVideo[] = [];
 
-  for (const source of ["tiktok", "instagram"] as const) {
+  const limits = { tiktok: s.queriesTiktok, instagram: s.queriesInstagram, youtube: s.queriesYoutube };
+  for (const source of ["tiktok", "instagram", "youtube"] as const) {
     if (!s[source]) {
       sources.push({ source, status: "off", queries: 0, received: 0, hits: 0, usd: null, error: null });
       continue;
     }
-    const queries = pickQueries(s.topics, source === "tiktok" ? s.queriesTiktok : s.queriesInstagram, turn, source === "tiktok" || s.instagramTags);
+    const queries = pickQueries(s.topics, limits[source], turn, source !== "instagram" || s.instagramTags);
     if (!queries.length) {
       sources.push({ source, status: "failed", queries: 0, received: 0, hits: 0, usd: null, error: "нечего искать: нет фраз, слов и хештегов во включённых Темах" });
       continue;
     }
-    const r = await scrape(deps, source, queries, s);
+    const r = source === "youtube" ? await searchYoutube(deps, queries, s, withoutRegion(s, queries)) : await scrape(deps, source, queries, s);
     found.push(...r.videos);
-    runIds.set(source, r.runIds);
+    if (source !== "youtube") runIds.set(source, r.runIds);
     sources.push(report(source, queries, r, s, now));
-  }
-  if (s.youtubeFallback && sources.some(missed)) {
-    const queries = youtubeQueries(s.topics, turn);
-    // Английские слова, а также фразы и хештеги без кириллицы — без региона.
-    const local = new Set(s.topics.flatMap((t) => [t.ru, t.kz]).filter(Boolean));
-    const english = new Set(queries.map((q) => q.text).filter((x) => !local.has(x) && !/\p{Script=Cyrillic}/u.test(x)));
-    const r = await searchYoutube(deps, queries, s, english);
-    found.push(...r.videos);
-    sources.push(report("youtube", queries, r, s, now));
   }
 
   const failed = sources.every(missed);

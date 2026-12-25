@@ -1,4 +1,4 @@
-// Сборщики чужих роликов для Подборки идей (тикеты 39, 40): TikTok и Instagram — акторы Apify, запасной — поиск YouTube.
+// Сборщики чужих роликов для Подборки идей (тикеты 39, 40): TikTok и Instagram — акторы Apify, YouTube — официальный поиск.
 // Каждый сборщик описан тут целиком: чем спросить и как прочитать ответ. Сменить сборщик — выбрать другой в Настройках.
 import { oneQueryPerRun, queriesPerRun, type FoundVideo, type Query } from "../domain/digest.ts";
 import type { IdeasSettings } from "../domain/settings.ts";
@@ -221,7 +221,7 @@ export async function scrape(d: ApifyDeps, source: "tiktok" | "instagram", queri
   return out;
 }
 
-// ---------- запасной YouTube: официальный поиск, бесплатно, звук не скачиваем
+// ---------- YouTube: официальный поиск, бесплатно, звук не скачиваем
 
 const YT = "https://www.googleapis.com/youtube/v3";
 

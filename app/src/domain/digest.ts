@@ -3,7 +3,7 @@
 import type { IdeasSettings, Topic } from "./settings.ts";
 
 export type SourceId = "tiktok" | "instagram" | "youtube";
-export const SOURCE_NAMES: Record<SourceId, string> = { tiktok: "TikTok", instagram: "Instagram", youtube: "YouTube, запасной" };
+export const SOURCE_NAMES: Record<SourceId, string> = { tiktok: "TikTok", instagram: "Instagram", youtube: "YouTube" };
 
 /** Один запрос к сборщику: слово или хештег (с «#») одной Темы. */
 export type Query = { text: string; tag: boolean; topicId: string };
@@ -79,11 +79,6 @@ export function pickQueries(topics: Topic[], limit: number, turn: number, withTa
   return out;
 }
 
-/** Запасной YouTube: фразы и слова (до 15 поисков, тикет 19); у Темы без них — её хештеги. */
-export function youtubeQueries(topics: Topic[], turn: number, limit = 15): Query[] {
-  return pickQueries(topics.map((t) => (phrasesOf(t).length + wordsOf(t).length ? { ...t, tags: [] } : t)), limit, turn);
-}
-
 // ---------- общие хештеги
 
 /** Хештеги, под которыми больше чужого, чем про автосервис. */
@@ -127,24 +122,28 @@ export function isHit(v: FoundVideo, s: Rules, now: Date): boolean {
 }
 
 /**
- * Отбор в выпуск: топ perTopic на Тему по просмотрам в сутки, всего не больше maxPerDigest, без уже показанных.
- * Сначала лучший ролик каждой Темы, потом остальные — чтобы одна громкая Тема не вытеснила другие.
- * Запасной YouTube только добирает места после TikTok и Instagram.
+ * Отбор в выпуск: до perTopic на Тему, всего не больше maxPerDigest, без уже показанных.
+ * Места делятся между Площадками поровну: каждое следующее получает та, у которой роликов пока меньше, — одна громкая
+ * Площадка не вытесняет остальные; кончились ролики у одной — её места берут другие. Внутри Площадки сначала Темы,
+ * которых в выпуске ещё нет, потом — по просмотрам в сутки.
  */
 export function selectVideos(found: FoundVideo[], s: Rules, shown: ReadonlySet<string>, now: Date): PickedVideo[] {
   const taken = new Set(shown);
-  const byTopic = new Map<string, PickedVideo[]>();
-  const better = (a: PickedVideo, b: PickedVideo) =>
-    Number(a.source === "youtube") - Number(b.source === "youtube") || b.viewsPerDay - a.viewsPerDay;
-  const hits = found.filter((v) => isHit(v, s, now)).map((v) => ({ ...v, viewsPerDay: viewsPerDay(v.views!, v.publishedAt!, now) })).sort(better);
-  for (const v of hits) {
-    const list = byTopic.get(v.query.topicId) ?? [];
-    if (taken.has(videoKey(v)) || list.length >= s.perTopic) continue;
-    taken.add(videoKey(v));
-    byTopic.set(v.query.topicId, [...list, v]);
+  const picked: PickedVideo[] = [];
+  const faster = (a: PickedVideo, b: PickedVideo) => b.viewsPerDay - a.viewsPerDay;
+  const hits = found.filter((v) => isHit(v, s, now)).map((v) => ({ ...v, viewsPerDay: viewsPerDay(v.views!, v.publishedAt!, now) })).sort(faster);
+  const ofTopic = (v: FoundVideo) => picked.filter((p) => p.query.topicId === v.query.topicId).length;
+  const ofSource = (v: FoundVideo) => picked.filter((p) => p.source === v.source).length;
+  while (picked.length < s.maxPerDigest) {
+    // Сортировка устойчивая: при равенстве остаётся порядок по просмотрам в сутки.
+    const next = hits
+      .filter((v) => !taken.has(videoKey(v)) && ofTopic(v) < s.perTopic)
+      .sort((a, b) => ofSource(a) - ofSource(b) || Number(ofTopic(a) > 0) - Number(ofTopic(b) > 0))[0];
+    if (!next) break;
+    taken.add(videoKey(next));
+    picked.push(next);
   }
-  const lists = [...byTopic.values()];
-  return [...lists.map((l) => l[0]!).sort(better), ...lists.flatMap((l) => l.slice(1)).sort(better)].slice(0, s.maxPerDigest);
+  return picked.sort(faster);
 }
 
 // ---------- как прошёл сбор
@@ -153,16 +152,13 @@ export function selectVideos(found: FoundVideo[], s: Rules, shown: ReadonlySet<s
 export type SourceStatus = "ok" | "partial" | "failed" | "off";
 export type SourceReport = { source: SourceId; status: SourceStatus; queries: number; received: number; hits: number; usd: number | null; error: string | null };
 
-/** Площадку не собрали вовсе — нужен запасной YouTube. */
+/** Площадку не собрали вовсе. */
 export const missed = (r: SourceReport) => r.status === "failed" || r.status === "off";
 
-/** Пометки выпуска: «⚠️ TikTok сегодня не собран, добавлен запасной YouTube». */
+/** Пометки выпуска: «⚠️ TikTok сегодня не собран». Его места в выпуске уже заняли остальные Площадки. */
 export function digestNotes(list: SourceReport[]): string[] {
-  const yt = list.find((r) => r.source === "youtube");
-  const tail = !yt ? "" : yt.status === "failed" ? ", запасной YouTube тоже не ответил" : ", добавлен запасной YouTube";
-  return list
-    .filter((r) => r.source !== "youtube" && r.status !== "ok")
-    .map((r) => `⚠️ ${SOURCE_NAMES[r.source]} ${r.status === "partial" ? "собран не полностью" : r.status === "off" ? `выключен в Настройках${tail}` : `сегодня не собран${tail}`}`);
+  const text = { partial: "собран не полностью", off: "выключен в Настройках", failed: "сегодня не собран" };
+  return list.flatMap((r) => (r.status === "ok" ? [] : [`⚠️ ${SOURCE_NAMES[r.source]} ${text[r.status]}`]));
 }
 
 // ---------- оценка цены (тикет 39: цены за ролик и за страницу поиска на бесплатном плане)

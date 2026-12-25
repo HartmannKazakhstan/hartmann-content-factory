@@ -45,16 +45,19 @@ export type IdeasSettings = {
   perWord: number;
   /** Сколько фраз, слов и хештегов всего можно завести во включённых Темах (на цену выпуска не влияет). */
   maxQueries: number;
-  youtubeFallback: boolean;
-  /** Собирать ли с Площадки; выключено — вместо неё запасной YouTube. */
+  /** Собирать ли с Площадки; выключено — её места в выпуске занимают остальные. */
   tiktok: boolean;
   instagram: boolean;
+  /** YouTube Shorts — официальный поиск, бесплатно (решение пользователя 25.12.2026, раньше был запасным). */
+  youtube: boolean;
   /** Сборщик (актор Apify) — из списка SCRAPERS: у каждого свой формат запроса и ответа. */
   actorTiktok: string;
   actorInstagram: string;
   /** Запросов на выпуск; если Тем и слов больше, следующий выпуск берёт следующие по кругу. */
   queriesTiktok: number;
   queriesInstagram: number;
+  /** Поисков YouTube на выпуск: бесплатная квота — 100 в сутки на весь сервис. */
+  queriesYoutube: number;
   /** Роликов за один запуск сборщика (лимит бесплатного плана Apify: 100 и 50). */
   runItemsTiktok: number;
   runItemsInstagram: number;
@@ -183,7 +186,7 @@ export const LIMITS = {
   hashtags: 30,
   hashtag: 60,
   signature: 300,
-  topics: 15,
+  topics: 30,
   topicTags: 15,
   topicPhrases: 10,
   topicName: 60,
@@ -223,7 +226,7 @@ const DIRECTIONS: [name: string, phrases: string[], tags: string][] = [
     "#автокз #стоказахстан #автосервисалматы #казахскийюмор #алматы #казахстан"],
 ];
 
-/** Прежние стартовые Темы: слова предложил ИИ, казахские не проверены. Не удалены, а выключены — решает пользователь. */
+/** Прежние стартовые Темы: слова предложил ИИ, казахские не проверены. Не удалены, а выключены (решение пользователя 25.12.2026). */
 const STARTER: Record<string, Pick<Topic, "kz" | "en" | "tags">> = {
   t1: { kz: "көлікке чип тюнинг", en: "chip tuning", tags: ["#чиптюнинг", "#chiptuning", "#stage1"] },
   t2: { kz: "көлік диагностикасы", en: "car diagnostics", tags: ["#автодиагностика", "#диагностикаавто", "#cardiagnostics"] },
@@ -268,13 +271,14 @@ export function defaultSettings(): Settings {
       // Бесплатный план Apify (тикет 39): 10 выпусков в месяц укладываются в $5.
       perWord: 10,
       maxQueries: 100,
-      youtubeFallback: true,
       tiktok: true,
       instagram: true,
+      youtube: true,
       actorTiktok: "xmolodtsov/tiktok-search-scraper",
       actorInstagram: "seemuapps/instagram-keyword-posts-scraper",
       queriesTiktok: 20,
       queriesInstagram: 10,
+      queriesYoutube: 15,
       runItemsTiktok: 100,
       runItemsInstagram: 50,
       runCapTiktokUsd: 0.04,
@@ -463,13 +467,14 @@ function normalizeIdeas(v: unknown): IdeasSettings {
     maxPerDigest: int(o.maxPerDigest, "Подборка, роликов в выпуске", 1, 30),
     perWord: int(o.perWord, "Подборка, роликов на запрос", 5, 50),
     maxQueries,
-    youtubeFallback: bool(o.youtubeFallback, "Подборка, запасной YouTube"),
     tiktok: bool(o.tiktok, "Подборка, собирать TikTok"),
     instagram: bool(o.instagram, "Подборка, собирать Instagram"),
+    youtube: bool(o.youtube, "Подборка, собирать YouTube"),
     actorTiktok: oneOf(o.actorTiktok, Object.keys(SCRAPERS.tiktok), "Сборщик TikTok"),
     actorInstagram: oneOf(o.actorInstagram, Object.keys(SCRAPERS.instagram), "Сборщик Instagram"),
     queriesTiktok: int(o.queriesTiktok, "Подборка, запросов в TikTok", 1, 90),
     queriesInstagram: int(o.queriesInstagram, "Подборка, запросов в Instagram", 1, 90),
+    queriesYoutube: int(o.queriesYoutube, "Подборка, поисков в YouTube", 1, 30),
     runItemsTiktok: int(o.runItemsTiktok, "Подборка, роликов за запуск TikTok", 5, 1000),
     runItemsInstagram: int(o.runItemsInstagram, "Подборка, роликов за запуск Instagram", 5, 1000),
     runCapTiktokUsd: money(o.runCapTiktokUsd, "Предел суммы запуска TikTok, $", 0.005, 5),
@@ -482,28 +487,25 @@ function normalizeIdeas(v: unknown): IdeasSettings {
 
 /**
  * Раздел, сохранённый до тикета 40 (нет maxQueries): сборщики apidojo и 20 роликов на слово на бесплатном плане
- * не работают (тикет 39) — берём новые умолчания; пустые KZ / EN и хештеги стартовых Тем заполняем предложенными.
- * Всё остальное, что выбрал Админ, не трогаем.
+ * не работают (тикет 39) — берём новые умолчания. К сохранённым Темам добавляем 8 направлений, прежние стартовые
+ * выключаем, но не удаляем (решение пользователя 25.12.2026). Свои Темы Админа и всё остальное не трогаем.
  */
 function upgradeIdeas(o: Record<string, unknown>): Record<string, unknown> {
   if (o.maxQueries !== undefined) return o;
-  const { perWord, actorTiktok, actorInstagram, ...rest } = o;
+  const { perWord, actorTiktok, actorInstagram, youtubeFallback, ...rest } = o;
   if (!Array.isArray(o.topics) || o.topics.some((t) => !t || typeof t !== "object")) return rest;
   const def = defaultSettings().ideas;
-  let free = def.maxQueries - searchQueries((o.topics as Topic[]).map((t) => ({ ...t, tags: t.tags ?? [] })));
-  const topics = (o.topics as Topic[]).map((t) => {
-    // Переименованная Тема — уже не стартовая: чужих слов ей не подставляем.
+  const saved = (o.topics as Topic[]).map((t): Topic => {
+    const next = { ...t, phrases: t.phrases ?? [], tags: t.tags ?? [] };
+    // Переименованная Тема — уже не стартовая.
     const s = def.topics.find((d) => d.id === t.id && d.name === t.name);
-    const next: Topic = { ...t, phrases: t.phrases ?? [], tags: t.tags ?? [] };
     if (!s) return next;
-    // Не больше общего лимита: у Админа могли быть свои Темы.
-    const take = () => !t.enabled || free-- > 0;
-    if (!next.kz && take()) next.kz = s.kz;
-    if (!next.en && take()) next.en = s.en;
-    if (t.tags === undefined) next.tags = s.tags.filter(take);
-    return next;
+    return { ...next, kz: t.kz || s.kz, en: t.en || s.en, tags: t.tags ?? s.tags, enabled: s.enabled };
   });
-  return { ...rest, topics };
+  const names = new Set(saved.map((t) => String(t.name).toLowerCase()));
+  const topics = [...def.topics.filter((t) => t.enabled && !names.has(t.name.toLowerCase())), ...saved];
+  // Своих Тем много — общий предел не должен помешать их сохранить.
+  return { ...rest, topics, maxQueries: Math.max(def.maxQueries, searchQueries(topics)) };
 }
 
 function normalizeModels(v: unknown): ModelSettings {
@@ -620,13 +622,14 @@ export function diffSection<K extends SectionId>(id: K, a: Settings[K], b: Setti
     add("Подборка — роликов в выпуске", String(x.maxPerDigest), String(y.maxPerDigest));
     add("Подборка — роликов на запрос", String(x.perWord), String(y.perWord));
     add("Подборка — фраз, слов и хештегов всего", String(x.maxQueries), String(y.maxQueries));
-    add("Подборка — запасной YouTube", yes(x.youtubeFallback), yes(y.youtubeFallback));
     add("Подборка — собирать TikTok", yes(x.tiktok), yes(y.tiktok));
     add("Подборка — собирать Instagram", yes(x.instagram), yes(y.instagram));
+    add("Подборка — собирать YouTube", yes(x.youtube), yes(y.youtube));
     add("Сборщик TikTok", x.actorTiktok, y.actorTiktok);
     add("Сборщик Instagram", x.actorInstagram, y.actorInstagram);
     add("TikTok — запросов на выпуск", String(x.queriesTiktok), String(y.queriesTiktok));
     add("Instagram — запросов на выпуск", String(x.queriesInstagram), String(y.queriesInstagram));
+    add("YouTube — поисков на выпуск", String(x.queriesYoutube), String(y.queriesYoutube));
     add("TikTok — роликов за запуск", String(x.runItemsTiktok), String(y.runItemsTiktok));
     add("Instagram — роликов за запуск", String(x.runItemsInstagram), String(y.runItemsInstagram));
     add("TikTok — предел суммы запуска", `$${x.runCapTiktokUsd}`, `$${y.runCapTiktokUsd}`);

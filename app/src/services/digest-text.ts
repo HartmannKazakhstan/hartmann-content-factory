@@ -111,7 +111,7 @@ async function fromAudio(ctx: Ctx, v: FoundVideo): Promise<VideoText> {
 
 /** Текст ролика. Не вышло — ролик остаётся в выпуске, причина в note. С YouTube звук не скачиваем (тикет 19). */
 export async function videoText(ctx: Ctx, v: FoundVideo): Promise<VideoText> {
-  if (v.source === "youtube") return { text: null, from: null, note: "запасной YouTube — без расшифровки" };
+  if (v.source === "youtube") return { text: null, from: null, note: "ролики YouTube — без расшифровки" };
   try {
     return v.source === "tiktok" ? await fromSubtitles(ctx, v) : await fromAudio(ctx, v);
   } catch (e) {

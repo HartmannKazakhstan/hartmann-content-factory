@@ -93,21 +93,34 @@ describe("правила настроек", () => {
     expect(() => normalizeSection("ideas", ideas)).toThrow(/Предел суммы запуска Instagram/);
   });
 
-  it("Подборка, сохранённая до тикета 40: бесплатные сборщики, хештеги и слова KZ / EN появляются, выбор Админа цел", () => {
+  it("Подборка, сохранённая до тикета 40: 8 направлений добавляются, прежние Темы выключены, но целы, выбор Админа цел", () => {
     const topic = (id: string, name: string, kz = "") => ({ id, name, ru: name, kz, en: "", enabled: true });
     const old = {
-      everyDays: 7, perWord: 20, actorTiktok: "apidojo/tiktok-scraper", actorInstagram: "apidojo/instagram-scraper",
+      everyDays: 7, perWord: 20, youtubeFallback: false, actorTiktok: "apidojo/tiktok-scraper", actorInstagram: "apidojo/instagram-scraper",
       topics: [topic("t1", "чип-тюнинг", "моё слово"), topic("t2", "своя Тема"), topic("x", "ещё одна")],
     };
     const s = mergeDefaults("ideas", old);
-    expect(s).toMatchObject({ everyDays: 7, perWord: 10, actorTiktok: "xmolodtsov/tiktok-search-scraper", actorInstagram: "seemuapps/instagram-keyword-posts-scraper" });
-    expect(s.topics[0]).toMatchObject({ kz: "моё слово", en: "chip tuning", tags: ["#чиптюнинг", "#chiptuning", "#stage1"] });
-    expect(s.topics[1]).toMatchObject({ name: "своя Тема", kz: "", en: "", tags: [] }); // переименованной Теме чужого не подставляем
+    expect(s).toMatchObject({ everyDays: 7, perWord: 10, youtube: true, actorTiktok: "xmolodtsov/tiktok-search-scraper", actorInstagram: "seemuapps/instagram-keyword-posts-scraper" });
+    const directions = defaultSettings().ideas.topics.filter((t) => t.enabled);
+    expect(s.topics.slice(0, 8)).toEqual(directions);
+    expect(s.topics.slice(8)).toMatchObject([
+      { name: "чип-тюнинг", ru: "чип-тюнинг", kz: "моё слово", en: "chip tuning", tags: ["#чиптюнинг", "#chiptuning", "#stage1"], enabled: false },
+      { name: "своя Тема", kz: "", en: "", tags: [], enabled: true }, // переименованная — уже своя: не трогаем
+      { name: "ещё одна", enabled: true },
+    ]);
     expect(normalizeSection("ideas", s)).toEqual(s);
-    expect(s.topics.map((t) => t.name)).toEqual(["чип-тюнинг", "своя Тема", "ещё одна"]); // сохранённые Темы молча не меняем
-    // После сохранения в новом виде пустые хештеги остаются пустыми.
-    s.topics[0]!.tags = [];
-    expect(mergeDefaults("ideas", clone(s)).topics[0]!.tags).toEqual([]);
+    // Сохранили в новом виде — дальше всё решает Админ: удалённое направление не возвращается, пустые хештеги остаются пустыми.
+    s.topics = s.topics.slice(1);
+    s.topics[0]!.tags = ["#своё"];
+    expect(mergeDefaults("ideas", clone(s)).topics).toEqual(s.topics);
+  });
+
+  it("Подборка с пятнадцатью своими Темами: направления добавились, раздел сохраняется", () => {
+    const topics = Array.from({ length: 15 }, (_, i) => ({ id: `s${i}`, name: `Своя ${i}`, ru: "а", kz: "б", en: "в", enabled: true }));
+    const s = mergeDefaults("ideas", { topics });
+    expect(s.topics).toHaveLength(23);
+    expect(s.maxQueries).toBe(123);
+    expect(normalizeSection("ideas", s)).toEqual(s);
   });
 
   it("отличия описываются человеческими словами", () => {
