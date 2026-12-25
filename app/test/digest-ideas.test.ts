@@ -1,6 +1,8 @@
 // Подборка идей (тикет 41): расписание, разбор и Сценарии ИИ, сводка Админам, «Ещё идеи», «Собрать сейчас» раз в сутки,
 // хранение год. Сборщики, Claude, CDN и Telegram — заглушки.
 import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { migrations } from "../src/db/migrations.ts";
 import { migrate, openDb } from "../src/db/index.ts";
@@ -151,7 +153,7 @@ describe("выпуск", () => {
     expect(summaries()).toHaveLength(1);
     const m = summaries()[0]!;
     expect(m.chatId).toBe(501);
-    for (const part of ["Подборка идей · 23-25.12", "🔥 Выстрелило (2):", "• YouTube · 240 тыс 👁 (80 тыс/сут): «Клиент сам всё починил»", "Свежих хитов нет: Тема b", "🎬 Идеи для нас:\n1. «Идея 2.1»", "/settings/ideas"]) expect(m.text).toContain(part);
+    for (const part of ["Подборка идей · 23-25.12", "🔥 Выстрелило (2):", "• YouTube · 240 тыс 👁 (80 тыс/сут): «Клиент сам всё починил»", "Свежих хитов нет: Тема b", "🎬 Идеи для нас:\n1. «Идея 2.1»", `/ideas/digests/${id}`]) expect(m.text).toContain(part);
     expect(m.text).not.toMatch(/[—–]/);
     expect(count("digest_jobs WHERE done_at IS NULL")).toBe(0);
     expect(id).toBe(d.id);
@@ -286,18 +288,71 @@ describe("выпуск", () => {
     expect(digestView(t.ctx)).toMatchObject({ manualUsed: true, digest: { status: "collected" } });
   });
 
+  it("тикет 42: архив, выпуск по номеру, новый сбор не прячет прошлый; обложка лежит у нас и доступна только Админу", async () => {
+    const first = await issue();
+    await work();
+    clock = at("2026-12-28", "10:00");
+    found = [{ id: "v3", title: "Третий", views: 70_000 }];
+    const second = await issue(1);
+    await work();
+    const admin = await browser(1);
+    const operator = await browser(2);
+    expect((await admin.get("/api/digests")).json.items).toMatchObject([
+      { id: second, period: "26-28.12", manual: true, videos: 1, ideas: 3 },
+      { id: first, period: "23-25.12", manual: false, videos: 2, ideas: 3 },
+    ]);
+    expect((await admin.get(`/api/digests/${first}`)).json).toMatchObject({ pending: null, digest: { id: first, period: "23-25.12", manual: false } });
+    expect((await admin.get("/api/digests/999")).status).toBe(404);
+
+    t.db.prepare("INSERT INTO digests (status, created_at, finished_at, error) VALUES ('failed', ?, ?, 'сборщики молчат')").run(clock.toISOString(), clock.toISOString());
+    expect((await admin.get("/api/digests/last")).json).toMatchObject({ pending: { failed: true, error: "сборщики молчат" }, digest: { id: second } });
+    expect((await admin.get("/api/digests")).json.items).toHaveLength(2);
+
+    const v = digestView(t.ctx, first).digest!.topics.flatMap((x) => x.videos)[0]!;
+    expect(v.cover).toBe(true);
+    const url = `/api/digests/covers/${v.id}`;
+    const img = await (await makeApp(t)).inject({ url, cookies: { cf_session: "t1" } });
+    expect([img.statusCode, img.headers["content-type"], img.rawPayload[0]]).toEqual([200, "image/jpeg", 0xff]);
+    expect((await admin.get("/api/digests/covers/999")).status).toBe(404);
+    for (const u of [url, "/api/digests", `/api/digests/${first}`, "/api/scenarios"]) expect((await operator.get(u)).status, u).toBe(403);
+  });
+
+  it("«Все идеи»: фильтр по статусу и источнику, откуда идея, счёт и «показать ещё»", async () => {
+    const id = await issue();
+    await work();
+    const now = clock.toISOString();
+    t.db.prepare("INSERT INTO notes (id, author_id, text, event_date, remind_days, language, source, created_at, updated_at) VALUES (7, 1, 'Рассрочка', '2026-12-31', 3, 'ru', 'panel', ?, ?)").run(now, now);
+    t.db.prepare("INSERT INTO scenarios (source, note_id, title, hook, shots, voiceover, duration_sec, platforms, status, model, created_at, updated_at) VALUES ('note', 7, 'Из заметки', 'х', '[]', '', 20, '[\"tiktok\"]', 'work', 'm', ?, ?)").run(now, now);
+    t.db.prepare("INSERT INTO scenarios (source, title, hook, shots, voiceover, duration_sec, platforms, status, model, created_at, updated_at) VALUES ('digest', 'Старая', 'х', '[]', '', 20, '[]', 'done', 'm', '2025-01-01', '')").run();
+    const admin = await browser(1);
+    const get = async (q: string) => (await admin.get(`/api/scenarios${q}`)).json;
+    const all = await get("");
+    expect([all.total, all.items.length]).toEqual([5, 5]);
+    expect(all.items[0]).toMatchObject({ title: "Из заметки", source: "note", origin: { label: "Заметка: Рассрочка", to: "/ideas/notes/7" } });
+    expect(all.items[1].origin).toEqual({ label: "Подборка 23-25.12", to: `/ideas/digests/${id}` });
+    expect(all.items[4].origin).toEqual({ label: "Подборка", to: null });
+    expect((await get("?source=digest&status=new")).total).toBe(3);
+    expect((await get("?source=hit")).total).toBe(0);
+    expect((await get("?status=work")).items.map((x: any) => x.title)).toEqual(["Из заметки"]);
+    const part = await get("?limit=2");
+    expect([part.total, part.items.length]).toEqual([5, 2]);
+  });
+
   it("хранение: через год выпуск, ролики и лишние идеи удаляются, «В работе» и «Снято» остаются со ссылками; круг запросов не сбивается", async () => {
     await issue();
     await work();
     const ids = (t.db.prepare("SELECT id FROM scenarios ORDER BY id").all() as { id: number }[]).map((x) => x.id);
     t.db.prepare("UPDATE scenarios SET status = 'work' WHERE id = ?").run(ids[0]!);
     t.db.prepare("UPDATE scenarios SET status = 'done' WHERE id = ?").run(ids[1]!);
+    const covers = () => fs.readdirSync(path.join(t.dir, "ideas-covers")).length;
+    expect(covers()).toBe(2);
     clock = at("2027-12-25", "09:00");
     expect(cleanupDigests(t.ctx)).toBe(0);
     found = [{ id: "v9", title: "Новый", views: 50_000 }];
     await issue();
     clock = at("2027-12-25", "10:01");
     expect(cleanupDigests(t.ctx)).toBe(1);
+    expect(covers()).toBe(0);
     const left = t.db.prepare("SELECT digest_id, status, based_on FROM scenarios ORDER BY id").all() as any[];
     expect(left.map((x) => [x.digest_id, x.status, JSON.parse(x.based_on)[0].title])).toEqual([[null, "work", "Клиент сам всё починил"], [null, "done", "Клиент сам всё починил"]]);
     expect([count("digests"), count("digest_videos"), count("digest_jobs")]).toEqual([1, 1, 1]);

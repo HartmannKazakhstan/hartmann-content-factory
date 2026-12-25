@@ -36,12 +36,10 @@ import {
 } from "../../src/domain/settings.ts";
 import { PLATFORMS, type Platform } from "../../src/domain/types.ts";
 import { icons } from "../icons.tsx";
-import { ApiError, ErrorMsg, Seg, api, fmtTime, useApi, useToast } from "../lib.tsx";
-import type { DigestView } from "../../src/services/digests.ts";
+import { ApiError, ErrorMsg, Link, Seg, api, fmtTime, useApi, useToast } from "../lib.tsx";
 import type { StatsView } from "../../src/services/stats.ts";
 import type { BackupView } from "../../src/services/backup.ts";
 import { People } from "./admin.tsx";
-import { ScenarioCard } from "./ideas.tsx";
 import { Header } from "./shell.tsx";
 
 type MenuId = "platforms" | "ops" | "report" | "ideas" | "models" | "notify" | "storage";
@@ -160,7 +158,7 @@ export function Settings({ path, go }: { path: string; go: (to: string) => void 
           {sec === "notify" && <MyNotify />}
           {draft && data && sec === "platforms" && <Platforms value={draft.platforms} set={(fn) => set("platforms", fn)} />}
           {draft && sec === "report" && <Report value={draft.report} set={(fn) => set("report", fn)} stats={data?.stats} />}
-          {draft && sec === "ideas" && <Ideas value={draft.ideas} set={(fn) => set("ideas", fn)} dirty={dirty} />}
+          {draft && sec === "ideas" && <Ideas value={draft.ideas} set={(fn) => set("ideas", fn)} go={go} />}
           {draft && sec === "models" && <Models value={draft.models} set={(fn) => set("models", fn)} claude={data?.claude} />}
           {draft && data && sec === "storage" && <Storage value={draft.storage} set={(fn) => set("storage", fn)} admins={data.admins} disk={data.disk} backup={data.backup} />}
           {!data && !error && sec !== "ops" && sec !== "notify" && <div className="dim">Загрузка…</div>}
@@ -523,7 +521,7 @@ function Nights({ stats }: { stats: StatsView }) {
 
 // ---------- Подборка идей
 
-function Ideas({ value: s, set, dirty }: { value: IdeasSettings; set: (fn: (v: IdeasSettings) => IdeasSettings) => void; dirty: boolean }) {
+function Ideas({ value: s, set, go }: { value: IdeasSettings; set: (fn: (v: IdeasSettings) => IdeasSettings) => void; go: (to: string) => void }) {
   const [adding, setAdding] = useState<Topic | null>(null);
   const up = (patch: Partial<IdeasSettings>) => set((v) => ({ ...v, ...patch }));
   const upTopic = (id: string, patch: Partial<Topic>) => set((v) => ({ ...v, topics: v.topics.map((t) => (t.id === id ? { ...t, ...patch } : t)) }));
@@ -545,7 +543,7 @@ function Ideas({ value: s, set, dirty }: { value: IdeasSettings; set: (fn: (v: I
       <div className="head-row">
         <div>
           <h2>Подборка идей</h2>
-          <div className="desc">Чужие ролики по Темам, которые выстрелили, и сценарии для нас. Выпуск выходит сам по расписанию, сводка приходит Админам в Telegram.</div>
+          <div className="desc">Чужие ролики по Темам, которые выстрелили, и сценарии для нас. Выпуск выходит сам по расписанию, сводка приходит Админам в Telegram. <Link className="dg-link" to="/ideas/digests" go={go}>Открыть выпуски →</Link></div>
         </div>
         <span className="sp" />
         <Toggle label="Подборка идей" on={s.enabled} onChange={(enabled) => up({ enabled })} />
@@ -656,130 +654,7 @@ function Ideas({ value: s, set, dirty }: { value: IdeasSettings; set: (fn: (v: I
         </Row>
       </details>
     </section>
-    <LastDigest dirty={dirty} />
     </>
-  );
-}
-
-const count = (n: number) => n.toLocaleString("ru-RU");
-const SOURCE_STATUS = { ok: "собран", partial: "собран не полностью", failed: "не собран", off: "выключен" } as const;
-
-/** Последний выпуск Подборки (тикеты 40, 41): ролики, причины, Сценарии. Сбор стоит денег — сначала показываем цену. */
-function LastDigest({ dirty }: { dirty: boolean }) {
-  const { data, error, reload } = useApi<DigestView>("/digests/last");
-  const [ask, setAsk] = useState<"collect" | "more" | null>(null);
-  const [err, setErr] = useState<string | null>(null);
-  const [toast, show] = useToast();
-  const d = data?.digest;
-  const busy = d?.status === "queued" || d?.status === "running";
-  const writing = !!d?.ideas.writing;
-  useEffect(() => {
-    if (!busy && !writing) return;
-    const t = setInterval(reload, 5000);
-    return () => clearInterval(t);
-  }, [busy, writing, reload]);
-  // Цена зависит от настроек: после сохранения спрашиваем заново.
-  useEffect(() => { if (!dirty) reload(); }, [dirty, reload]);
-  const call = async (path: string, body: unknown = {}) => {
-    setAsk(null);
-    setErr(null);
-    try {
-      await api(path, body);
-      reload();
-    } catch (e) {
-      setErr(e instanceof ApiError ? e.message : "Сервер не отвечает");
-    }
-  };
-  return (
-    <section className="card stack" style={{ gap: 16 }}>
-      <div className="head-row">
-        <div>
-          <h2>Последний выпуск</h2>
-          <div className="desc">
-            {data && (data.nextAt ? `Следующий по расписанию: ${fmtTime(data.nextAt)}. ` : "Расписание выключено. ")}
-            «Собрать сейчас» делает внеочередной выпуск, не чаще раза в сутки{data?.manualUsed ? ": сегодня уже собирали" : ""}.
-          </div>
-        </div>
-        <span className="sp" />
-        {data && !ask && <button type="button" className="btn p" disabled={busy || dirty || data.manualUsed} onClick={() => setAsk("collect")}>{busy ? "Собирается…" : "Собрать сейчас"}</button>}
-      </div>
-      <ErrorMsg error={error ?? err} />
-      {dirty && <div className="desc">Сначала сохраните изменения.</div>}
-      {ask === "collect" && data && (
-        <div className="stack" style={{ gap: 12 }}>
-          <div>
-            Apify спишет около <b>{usd(data.cost.usd)}</b> из бесплатных $5 в месяц, не больше {usd(data.cost.maxUsd)}. Ещё до $0,05 расшифровка в OpenAI и примерно {usd(data.cost.claudeUsd)} разбор и Сценарии Claude, в пределах потолка расходов.
-          </div>
-          <div className="btns">
-            <button type="button" className="btn p" onClick={() => call("/digests")}>Собрать</button>{" "}
-            <button type="button" className="btn" onClick={() => setAsk(null)}>Отмена</button>
-          </div>
-        </div>
-      )}
-      {toast}
-      {busy && <div className="desc">Обычно занимает несколько минут. Страницу можно закрыть.</div>}
-      {d && !busy && (
-        <>
-          <div className="desc">
-            Выпуск №{d.id} · {fmtTime(d.finishedAt)}
-            {d.apifyUsd !== null && <> · списано {usd(d.apifyUsd)}</>}
-            {d.credit && <> · Apify за месяц: {usd(d.credit.usedUsd)} из {usd(d.credit.maxUsd)}</>}
-          </div>
-          {d.notes.map((n) => <div key={n}>{n}</div>)}
-          {d.sources.length === 0 && d.error && <div>⚠️ {d.error}</div>}
-          {d.sources.map((r) => (
-            <div key={r.source} className="desc">
-              {r.name}: {SOURCE_STATUS[r.status]}
-              {r.status !== "off" && <> · запросов {r.queries} · получено {r.received} · прошло порог {r.hits}</>}
-              {r.error && <> · {r.error}</>}
-            </div>
-          ))}
-          {d.status === "collected" && d.topics.map((t) => (
-            <div key={t.name} className="stack" style={{ gap: 8 }}>
-              <b>{t.name}</b>
-              {t.videos.length === 0 && <div className="desc">свежих хитов нет</div>}
-              {t.videos.map((v) => (
-                <div key={v.id} style={{ overflowWrap: "anywhere" }}>
-                  <a href={v.url} target="_blank" rel="noreferrer noopener">{v.caption.split("\n")[0]!.slice(0, 120) || "без подписи"}</a>
-                  <div className="desc">
-                    {v.source} · {v.author} · {count(v.views)} просмотров · {count(v.viewsPerDay)} в сутки · {Math.round(v.durationSec)} с · вышел {fmtTime(v.publishedAt)} · найден по «{v.query}»
-                  </div>
-                  {v.reasons.length > 0 && <div style={{ marginTop: 4 }}>Почему выстрелил: {v.reasons.join(" ")}</div>}
-                  {v.transcript ? <details className="more" style={{ borderTop: 0, paddingTop: 6 }}><summary>Текст ролика</summary><div className="desc">{v.transcript}</div></details> : <div className="desc">Без текста: {v.transcriptNote}</div>}
-                </div>
-              ))}
-            </div>
-          ))}
-          {d.status === "collected" && d.topics.some((t) => t.videos.length > 0) && (
-            <div>
-              <div className="head-row">
-                <h2>Идеи для нас</h2>
-                <span className="sp" />
-                {ask !== "more" && <button type="button" className="btn ai sm" disabled={writing} onClick={() => setAsk("more")}>Ещё идеи</button>}
-              </div>
-              {ask === "more" && (
-                <div className="stack" style={{ gap: 12, marginTop: 12 }}>
-                  <div>Claude напишет {d.ideas.want} новых Сценария, это примерно до {usd(data!.cost.claudeUsd)} в пределах потолка расходов.</div>
-                  <div className="btns">
-                    <button type="button" className="btn p" onClick={() => call(`/digests/${d.id}/more`)}>Написать</button>{" "}
-                    <button type="button" className="btn" onClick={() => setAsk(null)}>Отмена</button>
-                  </div>
-                </div>
-              )}
-              {d.ideas.lastError && !writing && (
-                <div className="msg err" style={{ marginTop: 12 }}>ИИ не дописал выпуск: {d.ideas.lastError}{d.ideas.retry ? ". Через полчаса попробуем ещё раз сами." : ""}</div>
-              )}
-              {d.ideas.scenarios.length > 0 && (
-                <div className="nx-ideas">
-                  {d.ideas.scenarios.map((s, i) => <ScenarioCard key={s.id} s={s} n={i + 1} onStatus={(status) => call(`/scenarios/${s.id}/status`, { status })} show={show} />)}
-                </div>
-              )}
-              {writing && <div className="nx-gen" role="status"><span className="spin" />ИИ разбирает ролики и пишет {d.ideas.want} Сценария, обычно несколько минут. Можно уйти с экрана.</div>}
-            </div>
-          )}
-        </>
-      )}
-    </section>
   );
 }
 

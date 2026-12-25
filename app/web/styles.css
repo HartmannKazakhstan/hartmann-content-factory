@@ -816,3 +816,37 @@ a.rp-pc:hover { text-decoration: none; border-color: var(--line2); }
   .pub-n dl { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 420px) { .rp-pc dl { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* Идеи → Подборки и «Все идеи» (тикет 42) */
+.dg-head { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; }
+.dg-link { color: var(--lime); }
+.dg-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 24px; }
+.dg-stats small { display: block; font-size: 10.5px; letter-spacing: 1.2px; text-transform: uppercase; color: var(--dim); }
+.dg-stats b { display: block; font-size: 26px; font-weight: 600; margin-top: 8px; }
+.dg-stats span { font-size: 11.5px; color: var(--dim); }
+.dg-meter { height: 6px; background: #222; border-radius: 3px; margin-top: 10px; overflow: hidden; }
+.dg-meter span { display: block; height: 100%; background: linear-gradient(90deg, #93d41f, var(--lime)); border-radius: 3px; }
+.dg-topic { margin-top: 24px; }
+.dg-th { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+.dg-th b { font-size: 14px; font-weight: 600; } .dg-th span { color: var(--dim); font-size: 12px; }
+.dg-vids { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.dg-vid { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 14px; align-items: start; background: var(--panel2); border: 1px solid var(--line); border-radius: 10px; padding: 12px; overflow-wrap: anywhere; }
+.dg-cov { aspect-ratio: 9 / 16; border-radius: 7px; background: linear-gradient(160deg, #2e2e2e, #151515); position: relative; overflow: hidden; display: block; }
+.dg-cov img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.dg-cov span { position: absolute; top: 6px; left: 6px; font-size: 9.5px; font-weight: 700; padding: 2px 5px; border-radius: 4px; background: rgba(0, 0, 0, .73); color: #fff; }
+.dg-vid b { display: block; font-size: 12.5px; font-weight: 600; line-height: 1.35; }
+.dg-vid .au { color: var(--dim); font-size: 11.5px; margin-top: 3px; }
+.dg-vid .nums { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 8px 0; font-size: 12px; }
+.dg-vid .nums em { font-style: normal; color: var(--orange2); }
+.dg-vid ul { margin: 8px 0; padding-left: 14px; color: #c8c8c8; font-size: 12px; line-height: 1.5; }
+.dg-vid .dg-link, .dg-vid summary { font-size: 11.5px; }
+.dg-vid details { margin-top: 6px; color: var(--dim); font-size: 12px; } .dg-vid summary { cursor: pointer; } .dg-vid details p { margin-top: 6px; line-height: 1.5; }
+.dg-arch { display: flex; flex-direction: column; margin-top: 12px; }
+.dg-arch button { display: flex; align-items: center; gap: 12px; padding: 12px 0; border: none; border-top: 1px solid #1f1f1f; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.dg-arch button:first-child { border-top: none; }
+.dg-arch b { font-weight: 500; flex: 1; } .dg-arch button:hover b, .dg-arch button.on b { color: var(--lime); }
+.dg-arch span { color: var(--dim); font-size: 12px; }
+.dg-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+@media (max-width: 1100px) { .dg-vids { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 900px) { .dg-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 16px; } }
+.clamp1 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

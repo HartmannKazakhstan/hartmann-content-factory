@@ -21,8 +21,8 @@ import { failure } from "../platforms/adapter.ts";
 import { apifyCredit, runsCost, scrape, searchYoutube, type ScrapeResult } from "../platforms/scrapers.ts";
 import { audit } from "./audit.ts";
 import { iso, type Ctx } from "./context.ts";
-import { digestIdeas, enqueueIssue } from "./digest-scenarios.ts";
-import { removeLeftovers, videoText, type VideoText } from "./digest-text.ts";
+import { digestIdeas, enqueueIssue, periodOf } from "./digest-scenarios.ts";
+import { hasCover, removeLeftovers, videoText, type VideoText } from "./digest-text.ts";
 import { UserError, actorOf, notifyAdmins, type PersonRow } from "./people.ts";
 import { getSection } from "./settings.ts";
 
@@ -199,7 +199,7 @@ async function collect(ctx: Ctx, id: number): Promise<string> {
 const shownKeys = (ctx: Ctx) =>
   new Set((ctx.db.prepare("SELECT source || ':' || external_id AS k FROM digest_videos").all() as { k: string }[]).map((r) => r.k));
 
-// ---------- для панели: последний выпуск в Настройках (раздел «Подборки» — тикет 42)
+// ---------- для панели: Идеи → Подборки (тикет 42)
 
 type VideoRow = {
   id: number; source: FoundVideo["source"]; url: string; topic_id: string; query: string; caption: string; author: string; views: number; views_per_day: number;
@@ -207,11 +207,20 @@ type VideoRow = {
   reasons: string | null;
 };
 
-/** Последний выпуск: как собрались Площадки, ролики по Темам. И во что обойдётся следующий. */
-export function digestView(ctx: Ctx) {
+/** Выпуск по номеру, без номера — последний собранный: как собрались Площадки, ролики по Темам, идеи. И что со следующим. */
+export function digestView(ctx: Ctx, id?: number) {
   const cost = { ...digestCost(getSection(ctx, "ideas")), claudeUsd: DIGEST_CLAUDE_USD };
-  const plan = { nextAt: nextDigest(ctx)?.toISOString() ?? null, manualUsed: manualToday(ctx) };
-  const d = ctx.db.prepare("SELECT * FROM digests ORDER BY id DESC LIMIT 1").get() as DigestRow | undefined;
+  const last = ctx.db.prepare("SELECT * FROM digests ORDER BY id DESC LIMIT 1").get() as DigestRow | undefined;
+  const plan = {
+    nextAt: nextDigest(ctx)?.toISOString() ?? null,
+    manualUsed: manualToday(ctx),
+    /** Новый выпуск собирается или не собрался. */
+    pending: last && last.status !== "collected" ? { id: last.id, failed: last.status === "failed", error: last.error, at: last.finished_at ?? last.created_at } : null,
+  };
+  const d = id === undefined
+    ? ((ctx.db.prepare("SELECT * FROM digests WHERE status = 'collected' ORDER BY id DESC LIMIT 1").get() as DigestRow | undefined) ?? last)
+    : (ctx.db.prepare("SELECT * FROM digests WHERE id = ?").get(id) as DigestRow | undefined);
+  if (!d && id !== undefined) throw new UserError("Выпуск не найден: их храним год", "not_found", 404);
   if (!d) return { cost, ...plan, digest: null };
   const sources = JSON.parse(d.sources) as SourceReport[];
   const videos = ctx.db.prepare("SELECT * FROM digest_videos WHERE digest_id = ? ORDER BY position").all(d.id) as VideoRow[];
@@ -221,6 +230,8 @@ export function digestView(ctx: Ctx) {
     digest: {
       ideas: digestIdeas(ctx, d.id),
       id: d.id,
+      period: periodOf(ctx, d),
+      manual: d.requested_by !== null,
       status: d.status,
       createdAt: d.created_at,
       finishedAt: d.finished_at,
@@ -233,7 +244,7 @@ export function digestView(ctx: Ctx) {
         name: t.name,
         videos: videos.filter((v) => v.topic_id === t.id).map((v) => ({
           id: v.id, source: SOURCE_NAMES[v.source], url: v.url, caption: v.caption, author: v.author, query: v.query, views: v.views, viewsPerDay: v.views_per_day,
-          durationSec: v.duration_sec, publishedAt: v.published_at, transcript: v.transcript, transcriptNote: v.transcript_note,
+          cover: hasCover(ctx, v.id), durationSec: v.duration_sec, publishedAt: v.published_at, transcript: v.transcript, transcriptNote: v.transcript_note,
           reasons: v.reasons ? (JSON.parse(v.reasons) as string[]) : [],
         })),
       })),
@@ -241,3 +252,17 @@ export function digestView(ctx: Ctx) {
   };
 }
 export type DigestView = ReturnType<typeof digestView>;
+
+/** Архив: собранные выпуски, новые сверху. Живут год, поэтому весь список сразу. */
+export function digestArchive(ctx: Ctx) {
+  const rows = ctx.db
+    .prepare(
+      `SELECT id, created_at, requested_by,
+         (SELECT COUNT(*) FROM digest_videos v WHERE v.digest_id = d.id) AS videos,
+         (SELECT COUNT(*) FROM scenarios s WHERE s.digest_id = d.id) AS ideas
+       FROM digests d WHERE status = 'collected' ORDER BY id DESC`,
+    )
+    .all() as { id: number; created_at: string; requested_by: number | null; videos: number; ideas: number }[];
+  return { items: rows.map((r) => ({ id: r.id, period: periodOf(ctx, r), at: r.created_at, manual: r.requested_by !== null, videos: r.videos, ideas: r.ideas })) };
+}
+export type DigestArchive = ReturnType<typeof digestArchive>;

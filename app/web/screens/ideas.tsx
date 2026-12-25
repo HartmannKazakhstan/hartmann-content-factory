@@ -1,6 +1,7 @@
-// Идеи → Заметки (тикет 46) по образцу prototypes/design/notes-dark.html. «Наши хиты» — hits.tsx, остальные вкладки — следующие тикеты.
+// Идеи → Заметки (тикет 46) по образцу prototypes/design/notes-dark.html. «Наши хиты» — hits.tsx, «Подборки» и «Все идеи» — digests.tsx.
 import { useEffect, useRef, useState } from "react";
-import { ApiError, ErrorMsg, Thumb, api, useApi, useToast, type Person, type ThumbInfo } from "../lib.tsx";
+import { digestPath } from "../../src/domain/digest-ideas.ts";
+import { ApiError, ErrorMsg, Link, Thumb, api, useApi, useToast, type Person, type ThumbInfo } from "../lib.tsx";
 
 type Card = {
   id: number;
@@ -64,9 +65,11 @@ const Mic = () => (
   <svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></svg>
 );
 
+type IdeasTab = "notes" | "digests" | "hits" | "all";
+
 /** Вкладки «Идей»: Оператор видит только «Заметки». */
-export function IdeasTabs({ on, admin, go }: { on: "notes" | "hits"; admin: boolean; go: (to: string) => void }) {
-  const tab = (id: "notes" | "hits", label: string, to: string) => (
+export function IdeasTabs({ on, admin, go }: { on: IdeasTab; admin: boolean; go: (to: string) => void }) {
+  const tab = (id: IdeasTab, label: string, to: string) => (
     <button type="button" role="tab" aria-selected={on === id} className={on === id ? "on" : ""} onClick={() => go(to)}>{label}</button>
   );
   return (
@@ -74,9 +77,9 @@ export function IdeasTabs({ on, admin, go }: { on: "notes" | "hits"; admin: bool
       {tab("notes", "Заметки", "/ideas")}
       {admin && (
         <>
+          {tab("digests", "Подборки", digestPath())}
           {tab("hits", "Наши хиты", "/ideas/hits")}
-          <button type="button" disabled title="Следующий тикет">Подборки<em>скоро</em></button>
-          <button type="button" disabled title="Следующий тикет">Все идеи<em>скоро</em></button>
+          {tab("all", "Все идеи", "/ideas/all")}
         </>
       )}
     </div>
@@ -512,11 +515,13 @@ function NoteDetail({ id, go, onChanged, show }: { id: number; go: (to: string) 
   );
 }
 
-export function ScenarioCard({ s, n, onStatus, show }: { s: Scenario; n: number; onStatus: (st: Scenario["status"]) => void; show: (m: string) => void }) {
+/** origin и go — на вкладке «Все идеи»: откуда Сценарий. */
+export function ScenarioCard({ s, n, onStatus, show, origin, go }: { origin?: { label: string; to: string | null }; go?: (to: string) => void; s: Scenario; n: number; onStatus: (st: Scenario["status"]) => void; show: (m: string) => void }) {
   const label = STATUS.find(([k]) => k === s.status)![1];
   return (
     <article className={`nx-idea ${s.status === "work" ? "work" : s.status === "rejected" ? "rejected" : ""}`}>
       <div className="nx-ih"><span className="n num">{n}</span><b>{s.title}</b></div>
+      {origin && <div className="sub clamp1" style={{ marginTop: 0 }} title={origin.label}>{origin.to && go ? <Link to={origin.to} go={go}>{origin.label} →</Link> : origin.label}</div>}
       <div className="nx-hook"><small>Зацепка</small>{s.hook}</div>
       <div className="nx-shot">
         <small>Что снимать</small>

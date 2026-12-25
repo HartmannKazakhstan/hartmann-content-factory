@@ -20,6 +20,9 @@ export const DIGEST_GAP_MS = 30 * 60_000;
 /** Примерный расход Claude на выпуск, $: оценка по объёму запросов, на настоящих выпусках не проверена. */
 export const DIGEST_CLAUDE_USD = 1;
 
+/** Адрес выпуска в панели; без номера — последний. */
+export const digestPath = (id?: number) => (id ? `/ideas/digests/${id}` : "/ideas/digests");
+
 // ---------- расписание
 
 export type Schedule = {

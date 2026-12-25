@@ -1,5 +1,6 @@
 // «Мои уведомления» (тикеты 09, 26): какие события человек хочет получать ещё и в Telegram.
 // В панели Уведомления приходят всегда. Значения по умолчанию — таблица тикета 09.
+import { digestPath } from "./digest-ideas.ts";
 import { PLATFORM_NAMES } from "./settings.ts";
 import { REPORT_KINDS, reportPath, type ReportKind } from "./report.ts";
 import type { Platform, Role } from "./types.ts";
@@ -115,8 +116,7 @@ export function noteActions(kind: string, r: NoteRef, need: boolean): NoteAction
     case "report_ready":
       return [{ label: "Открыть Отчёт", to: reportLink(r.ref) }];
     case "ideas_ready":
-      // Последний выпуск пока открывается в Настройках; вкладка «Подборки» — тикет 42.
-      return [{ label: "Открыть в панели", to: "/settings/ideas" }];
+      return [{ label: "Открыть в панели", to: digestPath(r.ref ? Number(r.ref) : undefined) }];
     case "ideas_error":
       return [{ label: "Подборка идей", to: "/settings/ideas" }];
     case "note_soon":

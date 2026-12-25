@@ -9,7 +9,7 @@ import { TextsError } from "../domain/texts.ts";
 import { reviewDigest, writeDigestScenarios, type AiImage } from "./ai.ts";
 import { audit } from "./audit.ts";
 import { iso, type Ctx } from "./context.ts";
-import { coverImage } from "./digest-text.ts";
+import { readCover, removeCover, saveCover } from "./digest-text.ts";
 import { putScenarios, rejectedIdeas, scenarioItem, type ScenarioRow } from "./notes.ts";
 import { UserError, actorOf, notifyAdmins, type PersonRow } from "./people.ts";
 import { getSection } from "./settings.ts";
@@ -91,8 +91,10 @@ const message = (e: unknown) => (e instanceof TextsError || e instanceof NoteErr
 
 /** Возвращает ошибку разбора, если Сценарии написаны и без него (последняя попытка). */
 async function runJob(ctx: Ctx, job: JobRow, attempt: number, last: boolean): Promise<string | null> {
-  if (!videosOf(ctx, job.digest_id).length) return null;
+  const found = videosOf(ctx, job.digest_id);
+  if (!found.length) return null;
   ctx.secrets.reload();
+  if (attempt === 1) await Promise.all(found.map((v) => saveCover(ctx, v.id, v.cover_url)));
   let reviewError: string | null = null;
   try {
     // Обложки — только с первой попытки: битая картинка не должна сорвать и повторы.
@@ -127,19 +129,26 @@ async function runJob(ctx: Ctx, job: JobRow, attempt: number, last: boolean): Pr
 async function review(ctx: Ctx, digestId: number, withCovers: boolean): Promise<void> {
   const todo = videosOf(ctx, digestId).filter((v) => !v.reasons);
   if (!todo.length) return;
-  const covers = withCovers && !ctx.config.aiFake ? await Promise.all(todo.map((v) => coverImage(ctx, v.cover_url))) : [];
-  const images = covers.flatMap((c, i): AiImage[] => (c ? [{ label: `Обложка ролика ${i + 1}:`, ...c }] : []));
+  const images = (withCovers ? todo : []).flatMap((v, i): AiImage[] => {
+    const c = readCover(ctx, v.id);
+    return c ? [{ label: `Обложка ролика ${i + 1}:`, mime: c.mime, data: c.bytes.toString("base64") }] : [];
+  });
   const { reasons, model } = await reviewDigest(ctx, todo.map(forAi), images);
   const put = ctx.db.prepare("UPDATE digest_videos SET reasons = ?, review_model = ? WHERE id = ?");
   for (const [n, list] of reasons) put.run(JSON.stringify(list), model, todo[n - 1]!.id);
 }
 
+/** Дни выпуска: «23-25.12». */
+export function periodOf(ctx: Ctx, d: { id: number; created_at: string }): string {
+  const prev = ctx.db.prepare("SELECT created_at FROM digests WHERE id < ? AND status = 'collected' ORDER BY id DESC LIMIT 1").get(d.id) as { created_at: string } | undefined;
+  const day = (at: string) => localDay(new Date(at));
+  return digestPeriod(day(d.created_at), getSection(ctx, "ideas").everyDays, prev ? day(prev.created_at) : null);
+}
+
 async function sendSummary(ctx: Ctx, digestId: number, aiError: string | null): Promise<void> {
   const now = iso(ctx.now());
   if (!ctx.db.prepare("UPDATE digests SET summary_at = ? WHERE id = ? AND summary_at IS NULL").run(now, digestId).changes) return;
-  const d = ctx.db.prepare("SELECT created_at, sources, topics FROM digests WHERE id = ?").get(digestId) as { created_at: string; sources: string; topics: string };
-  const prev = ctx.db.prepare("SELECT created_at FROM digests WHERE id < ? AND status = 'collected' ORDER BY id DESC LIMIT 1").get(digestId) as { created_at: string } | undefined;
-  const day = (at: string) => localDay(new Date(at));
+  const d = ctx.db.prepare("SELECT id, created_at, sources, topics FROM digests WHERE id = ?").get(digestId) as { id: number; created_at: string; sources: string; topics: string };
   const body = digestSummary({
     topics: JSON.parse(d.topics),
     videos: videosOf(ctx, digestId).map((v) => ({ topicId: v.topic_id, source: v.source, views: v.views, viewsPerDay: v.views_per_day, caption: v.caption, author: v.author })),
@@ -147,8 +156,7 @@ async function sendSummary(ctx: Ctx, digestId: number, aiError: string | null): 
     notes: digestNotes(JSON.parse(d.sources) as SourceReport[]),
     aiError,
   });
-  const period = digestPeriod(day(d.created_at), getSection(ctx, "ideas").everyDays, prev ? day(prev.created_at) : null);
-  await notifyAdmins(ctx, "ideas_ready", `Подборка идей · ${period}`, body, "💡", { ref: String(digestId) });
+  await notifyAdmins(ctx, "ideas_ready", `Подборка идей · ${periodOf(ctx, d)}`, body, "💡", { ref: String(digestId) });
 }
 
 /** Что ИИ написал по выпуску — для панели. */
@@ -168,11 +176,13 @@ export function digestIdeas(ctx: Ctx, digestId: number) {
 /** Хранение: выпуски старше года удаляются вместе с роликами; идеи «В работе» и «Снято» остаются навсегда. */
 export function cleanupDigests(ctx: Ctx): number {
   const edge = iso(new Date(ctx.now().getTime() - DIGEST_KEEP_DAYS * 86_400_000));
+  const videos = ctx.db.prepare("SELECT v.id FROM digest_videos v JOIN digests d ON d.id = v.digest_id WHERE d.created_at < ?").all(edge) as { id: number }[];
   ctx.db.exec("BEGIN");
   try {
     ctx.db.prepare("DELETE FROM scenarios WHERE status IN ('new', 'rejected') AND digest_id IN (SELECT id FROM digests WHERE created_at < ?)").run(edge);
     const n = Number(ctx.db.prepare("DELETE FROM digests WHERE created_at < ?").run(edge).changes);
     ctx.db.exec("COMMIT");
+    for (const v of videos) removeCover(ctx, v.id);
     return n;
   } catch (e) {
     ctx.db.exec("ROLLBACK");

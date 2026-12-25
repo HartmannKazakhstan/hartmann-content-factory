@@ -109,20 +109,45 @@ async function fromAudio(ctx: Ctx, v: FoundVideo): Promise<VideoText> {
   }
 }
 
-const MAX_COVER_BYTES = 3 * 1024 * 1024;
+// ---------- обложки: ссылки Площадок живут несколько дней, поэтому картинка лежит на диске, пока жив выпуск (тикет 42)
 
-/** Обложка для разбора ИИ. Вид — по первым байтам: HEIC и прочее ИИ не принимает. Не вышло — разбор идёт без неё. */
-export async function coverImage(ctx: Ctx, url: string | null): Promise<Pick<AiImage, "mime" | "data"> | null> {
-  if (!url) return null;
+const MAX_COVER_BYTES = 3 * 1024 * 1024;
+const coverPath = (ctx: Ctx, videoId: number) => path.join(ctx.config.dataDir, "ideas-covers", String(videoId));
+
+export const hasCover = (ctx: Ctx, videoId: number) => fs.existsSync(coverPath(ctx, videoId));
+
+export function removeCover(ctx: Ctx, videoId: number): void {
+  fs.rmSync(coverPath(ctx, videoId), { force: true });
+}
+
+/** Вид — по первым байтам: HEIC и прочее не принимают ни ИИ, ни браузеры. */
+function imageMime(b: Buffer): AiImage["mime"] | null {
+  const ascii = (from: number, to: number) => b.subarray(from, to).toString("latin1");
+  if (b[0] === 0xff && b[1] === 0xd8) return "image/jpeg";
+  if (ascii(1, 4) === "PNG") return "image/png";
+  if (ascii(0, 4) === "GIF8") return "image/gif";
+  return ascii(0, 4) === "RIFF" && ascii(8, 12) === "WEBP" ? "image/webp" : null;
+}
+
+export function readCover(ctx: Ctx, videoId: number): { mime: AiImage["mime"]; bytes: Buffer } | null {
+  if (!hasCover(ctx, videoId)) return null;
+  const bytes = fs.readFileSync(coverPath(ctx, videoId));
+  const mime = imageMime(bytes);
+  return mime && { mime, bytes };
+}
+
+/** Скачать обложку, если её ещё нет. Не вышло — выпуск обходится без неё. */
+export async function saveCover(ctx: Ctx, videoId: number, url: string | null): Promise<void> {
+  if (!url || hasCover(ctx, videoId)) return;
   try {
     const chunks: Buffer[] = [];
     for await (const c of limited(await download(ctx, url), MAX_COVER_BYTES)) chunks.push(c as Buffer);
     const b = Buffer.concat(chunks);
-    const ascii = (from: number, to: number) => b.subarray(from, to).toString("latin1");
-    const mime = b[0] === 0xff && b[1] === 0xd8 ? "image/jpeg" : ascii(1, 4) === "PNG" ? "image/png" : ascii(0, 4) === "GIF8" ? "image/gif" : ascii(0, 4) === "RIFF" && ascii(8, 12) === "WEBP" ? "image/webp" : null;
-    return mime && { mime, data: b.toString("base64") };
-  } catch {
-    return null;
+    if (!imageMime(b)) return;
+    fs.mkdirSync(path.dirname(coverPath(ctx, videoId)), { recursive: true });
+    fs.writeFileSync(coverPath(ctx, videoId), b);
+  } catch (e) {
+    ctx.log(`Подборка: обложка ролика ${videoId} не сохранена: ${(e as Error).message}`);
   }
 }
 
