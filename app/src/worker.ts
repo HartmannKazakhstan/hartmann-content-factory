@@ -12,6 +12,7 @@ import { makeMissingThumbs } from "./services/thumbs.ts";
 import { backupTick } from "./services/backup.ts";
 import { statsTick } from "./services/stats.ts";
 import { reportsTick } from "./services/reports.ts";
+import { resetStaleDigests, runNextDigest } from "./services/digests.ts";
 import { deleteOldVideoFiles } from "./services/storage.ts";
 import { cleanupNotes, noteReminders, resetStaleScenarioJobs, runNextScenarioJob } from "./services/notes.ts";
 
@@ -189,6 +190,25 @@ const reports = async () => {
   }
 };
 timers.push(setTimeout(reports, 120_000), setInterval(reports, 60_000));
+
+// Подборка идей (тикет 40): сбор роликов по очереди digests. Сам по расписанию не запускается (тикет 41).
+let digestBusy = false;
+const digests = async () => {
+  if (digestBusy) return;
+  digestBusy = true;
+  try {
+    let line: string | null;
+    while ((line = await runNextDigest(ctx))) console.log(`подборка: ${line}`);
+  } catch (e) {
+    console.error("подборка: сбой", e);
+  } finally {
+    digestBusy = false;
+  }
+};
+resetStaleDigests(ctx)
+  .then((n) => n && console.log(`подборка: прервано перезапуском выпусков — ${n}`))
+  .catch((e) => console.error("подборка: сбой", e));
+timers.push(setInterval(digests, 5000));
 
 // Хранение (тикет 33): файлы Видео старше срока после Завершено / Отклонено / Отозвано — раз в час.
 const storage = async () => {

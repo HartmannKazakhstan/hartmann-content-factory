@@ -8,7 +8,8 @@ import {
   normalizeHashtags,
   normalizeSection,
   normalizeTime,
-  searchWords,
+  mergeDefaults,
+  searchQueries,
 } from "../src/domain/settings.ts";
 import { handleUpdate } from "../src/services/bot.ts";
 import { workerChecks, type Probe } from "../src/services/monitor.ts";
@@ -48,18 +49,51 @@ describe("правила настроек", () => {
     expect(() => normalizeSection("platforms", p)).toThrow(/TikTok, способ/);
   });
 
-  it("Темы: не больше 15 слов поиска во включённых, без повторов названий", () => {
+  it("Темы: слова и хештеги вместе — не больше лимита из Настроек, до 3 хештегов, без повторов названий", () => {
     const ideas = clone(defaultSettings().ideas);
-    expect(searchWords(ideas.topics)).toBe(5);
-    ideas.topics = ideas.topics.map((t) => ({ ...t, kz: t.ru + " kz", en: t.ru + " en" }));
-    expect(searchWords(ideas.topics)).toBe(15);
-    expect(normalizeSection("ideas", ideas).topics).toHaveLength(5);
-    ideas.topics.push({ id: "x", name: "новая", ru: "новая", kz: "", en: "", enabled: true });
-    expect(() => normalizeSection("ideas", ideas)).toThrow(/15 слов/);
+    expect(ideas.topics).toHaveLength(5);
+    expect(searchQueries(ideas.topics)).toBe(30); // 5 Тем × (RU, KZ, EN + 3 хештега)
+    expect(normalizeSection("ideas", ideas)).toEqual(ideas);
+    ideas.topics.push({ id: "x", name: "новая", ru: "новая", kz: "", en: "", tags: [], enabled: true });
+    expect(() => normalizeSection("ideas", ideas)).toThrow(/не больше 30 слов и хештегов/);
+    ideas.maxQueries = 31; // лимит — настройка
+    expect(normalizeSection("ideas", ideas).topics).toHaveLength(6);
+    ideas.maxQueries = 30;
     ideas.topics.at(-1)!.enabled = false; // выключенная Тема в счёт не идёт
     expect(normalizeSection("ideas", ideas).topics).toHaveLength(6);
+    ideas.topics.at(-1)!.tags = "один, #два три четыре" as unknown as string[];
+    expect(() => normalizeSection("ideas", ideas)).toThrow(/не больше 3 хештегов/);
+    ideas.topics.at(-1)!.tags = "один, #два" as unknown as string[];
+    expect(normalizeSection("ideas", ideas).topics.at(-1)!.tags).toEqual(["#один", "#два"]);
     ideas.topics.at(-1)!.name = "чип-тюнинг";
     expect(() => normalizeSection("ideas", ideas)).toThrow(/повторяется/);
+  });
+
+  it("Подборка: только известные сборщики, предел суммы — деньги", () => {
+    const ideas = clone(defaultSettings().ideas);
+    ideas.actorTiktok = "кто-то/что-то";
+    expect(() => normalizeSection("ideas", ideas)).toThrow(/Сборщик TikTok/);
+    ideas.actorTiktok = "apidojo/tiktok-scraper"; // переход на платный тариф — только настройка
+    ideas.runCapInstagramUsd = "0,25" as unknown as number;
+    expect(normalizeSection("ideas", ideas)).toMatchObject({ actorTiktok: "apidojo/tiktok-scraper", runCapInstagramUsd: 0.25 });
+    ideas.runCapInstagramUsd = 0;
+    expect(() => normalizeSection("ideas", ideas)).toThrow(/Предел суммы запуска Instagram/);
+  });
+
+  it("Подборка, сохранённая до тикета 40: бесплатные сборщики, хештеги и слова KZ / EN появляются, выбор Админа цел", () => {
+    const topic = (id: string, name: string, kz = "") => ({ id, name, ru: name, kz, en: "", enabled: true });
+    const old = {
+      everyDays: 7, perWord: 20, actorTiktok: "apidojo/tiktok-scraper", actorInstagram: "apidojo/instagram-scraper",
+      topics: [topic("t1", "чип-тюнинг", "моё слово"), topic("t2", "своя Тема"), topic("x", "ещё одна")],
+    };
+    const s = mergeDefaults("ideas", old);
+    expect(s).toMatchObject({ everyDays: 7, perWord: 10, actorTiktok: "xmolodtsov/tiktok-search-scraper", actorInstagram: "seemuapps/instagram-keyword-posts-scraper" });
+    expect(s.topics[0]).toMatchObject({ kz: "моё слово", en: "chip tuning", tags: ["#чиптюнинг", "#chiptuning", "#stage1"] });
+    expect(s.topics[1]).toMatchObject({ name: "своя Тема", kz: "", en: "", tags: [] }); // переименованной Теме чужого не подставляем
+    expect(normalizeSection("ideas", s)).toEqual(s);
+    // После сохранения в новом виде пустые хештеги остаются пустыми.
+    s.topics[0]!.tags = [];
+    expect(mergeDefaults("ideas", clone(s)).topics[0]!.tags).toEqual([]);
   });
 
   it("отличия описываются человеческими словами", () => {
@@ -92,7 +126,7 @@ describe("критерии 1 и 3: вкладки сохраняют значе�
     const s = r.json.settings;
     expect(s.platforms.youtube).toMatchObject({ enabled: true, language: "ru", slots: [] });
     expect(s.report).toMatchObject({ daily: { enabled: true, time: "09:00" }, weekly: { weekday: 1 }, viralFactor: 2 });
-    expect(s.ideas).toMatchObject({ everyDays: 3, time: "10:00", freshDays: 7, minViews: 10000 });
+    expect(s.ideas).toMatchObject({ everyDays: 3, time: "10:00", freshDays: 7, minViews: 10000, perWord: 10, queriesTiktok: 20, queriesInstagram: 10 });
     expect(s.models).toEqual({ transcribe: "gpt-transcribe", texts: "claude-opus-5-6", report: "claude-opus-5-6", ideas: "claude-fable-5-2", scenarios: "claude-fable-5-2", notes: "claude-sonnet-5-6", claudeCapUsd: 30 });
     expect(s.storage).toMatchObject({ deleteAfterDays: 30, lowDiskGb: 5 });
     expect(r.json.admins).toHaveLength(1);
@@ -107,7 +141,7 @@ describe("критерии 1 и 3: вкладки сохраняют значе�
     s.ideas.everyDays = 7;
     s.ideas.minViews = "20 000";
     s.ideas.topics[4].enabled = false;
-    s.ideas.topics.push({ id: "", name: "ECU tuning", ru: "", kz: "", en: "ECU tuning", enabled: true });
+    s.ideas.topics.push({ id: "", name: "ECU tuning", ru: "", kz: "", en: "ECU tuning", tags: "#ecu", enabled: true });
     s.models.texts = "gpt-6.2-sol";
     s.storage = { deleteAfterDays: 90, lowDiskGb: 5, backupRecipientId: 1 };
     const save = await admin.post("/api/settings", { settings: s });
@@ -119,7 +153,7 @@ describe("критерии 1 и 3: вкладки сохраняют значе�
       hashtags: ["#hartmannkz", "#оборудование"], signature: "Hartmann Kazakhstan" });
     expect(again.report).toMatchObject({ weekly: { enabled: false, time: "08:15", weekday: 2 }, viralFactor: 1.5 });
     expect(again.ideas.minViews).toBe(20000);
-    expect(again.ideas.topics.at(-1)).toMatchObject({ name: "ECU tuning", en: "ECU tuning" });
+    expect(again.ideas.topics.at(-1)).toMatchObject({ name: "ECU tuning", en: "ECU tuning", tags: ["#ecu"] });
     expect(again.models.texts).toBe("gpt-6.2-sol");
     expect(again.storage).toEqual({ deleteAfterDays: 90, lowDiskGb: 5, maxUploadMb: 2000, backupRecipientId: 1 });
 

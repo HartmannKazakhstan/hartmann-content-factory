@@ -1,0 +1,376 @@
+// Подборка идей: сбор и отбор (тикет 40) — по критериям приёмки. Apify, YouTube, CDN и OpenAI — заглушки.
+import fs from "node:fs";
+import os from "node:os";
+import { beforeEach, describe, expect, it } from "vitest";
+import { digestCost, digestNotes, pickQueries, selectVideos, viewsPerDay, youtubeQueries, type FoundVideo, type SourceReport } from "../src/domain/digest.ts";
+import { SCRAPERS, defaultSettings, type IdeasSettings, type Topic } from "../src/domain/settings.ts";
+import { SCRAPER_FORMATS, isoSeconds } from "../src/platforms/scrapers.ts";
+import { removeLeftovers, safeUrl, vttText } from "../src/services/digest-text.ts";
+import { digestView, enqueueDigest, resetStaleDigests, runNextDigest } from "../src/services/digests.ts";
+import { ADMIN_TG, Browser, installAdmin, makeApp, makeCtx, type T } from "./helpers.ts";
+
+const NOW = new Date("2026-12-21T09:00:00Z"); // часы makeCtx
+const ago = (days: number) => new Date(NOW.getTime() - days * 86_400_000).toISOString();
+const topic = (id: string, ru: string, tags: string[] = [], kz = "", en = ""): Topic => ({ id, name: `Тема ${id}`, ru, kz, en, tags, enabled: true });
+
+// ---------- правила
+
+describe("запросы на выпуск", () => {
+  const topics = defaultSettings().ideas.topics;
+  it("поровну от каждой Темы, слова и хештеги вперемежку; за несколько выпусков — весь список", () => {
+    const ig = pickQueries(topics, 10, 0);
+    expect(ig).toHaveLength(10);
+    for (const t of topics) expect(ig.filter((q) => q.topicId === t.id).map((q) => q.tag)).toEqual([false, true]);
+    expect(pickQueries(topics, 20, 0)).toHaveLength(20);
+    expect(pickQueries(topics, 90, 5)).toHaveLength(30);
+    const asked = new Set([0, 1, 2].flatMap((turn) => pickQueries(topics, 10, turn).map((q) => q.text)));
+    expect(asked.size).toBe(30);
+  });
+
+  it("выключенная Тема и повтор слова не спрашиваются; хештеги можно отключить; лимит меньше числа Тем не ломает", () => {
+    const list = [topic("a", "слово", ["#тег"]), topic("b", "Слово", ["#тег2"]), { ...topic("c", "выкл"), enabled: false }];
+    expect(pickQueries(list, 30, 0).map((q) => q.text)).toEqual(["слово", "#тег2", "#тег"]);
+    expect(pickQueries(list, 30, 0, false).map((q) => q.text)).toEqual(["слово"]);
+    expect(new Set([0, 1, 2, 3, 4].flatMap((t) => pickQueries(topics, 1, t).map((q) => q.topicId))).size).toBe(5);
+    expect(pickQueries([], 10, 0)).toEqual([]);
+  });
+
+  it("YouTube — по словам, до 15 поисков; Тема без слов — по хештегам", () => {
+    expect(youtubeQueries(topics)).toHaveLength(15);
+    expect(youtubeQueries(topics).some((q) => q.tag)).toBe(false);
+    expect(youtubeQueries([topic("a", "", ["#тег"])]).map((q) => q.text)).toEqual(["#тег"]);
+  });
+});
+
+describe("отбор", () => {
+  const s = defaultSettings().ideas;
+  const video = (id: string, o: Partial<FoundVideo> = {}, topicId = "a"): FoundVideo => ({
+    source: "tiktok", externalId: id, url: `https://t.test/${id}`, caption: id, hashtags: [], author: "x", views: 50_000, likes: null, comments: null, shares: null,
+    durationSec: 30, publishedAt: ago(2), coverUrl: null, subtitles: [], mediaUrl: null, query: { text: "q", tag: false, topicId }, ...o,
+  });
+  const ids = (list: FoundVideo[], shown = new Set<string>(), rules: Partial<IdeasSettings> = {}) => selectVideos(list, { ...s, ...rules }, shown, NOW).map((v) => v.externalId);
+
+  it("границы: до 7 дней, от 10 000 просмотров, до 3 минут; фото и ролики без даты отсеиваются", () => {
+    expect(ids([
+      video("ok", { views: 10_000, publishedAt: ago(7), durationSec: 180 }),
+      video("старый", { publishedAt: ago(7.01) }), video("мало", { views: 9_999 }), video("длинный", { durationSec: 181 }),
+      video("фото", { views: null, durationSec: null }), video("фото0", { durationSec: 0 }), video("без даты", { publishedAt: null }),
+    ])).toEqual(["ok"]);
+  });
+
+  it("по просмотрам в сутки, а не всего; первые сутки не завышаются", () => {
+    expect(ids([video("6 дней", { views: 120_000, publishedAt: ago(6) }), video("1 день", { views: 40_000, publishedAt: ago(1) })])).toEqual(["1 день", "6 дней"]);
+    expect(viewsPerDay(12_000, ago(0.1), NOW)).toBe(12_000);
+    expect(viewsPerDay(90_000, ago(3), NOW)).toBe(30_000);
+  });
+
+  it("топ-3 на Тему, всего до 10, лучший ролик каждой Темы проходит", () => {
+    const list = ["a", "b", "c", "d", "e"].flatMap((t, i) => [1, 2, 3, 4].map((n) => video(`${t}${n}`, { views: 1_000_000 / 10 ** i / n + 10_000 }, t)));
+    const got = ids(list);
+    expect(got).toHaveLength(10);
+    expect(got.slice(0, 5)).toEqual(["a1", "b1", "c1", "d1", "e1"]);
+    expect(got.filter((x) => x.startsWith("a"))).toHaveLength(3);
+    expect(ids(list, new Set(), { perTopic: 1, maxPerDigest: 2 })).toEqual(["a1", "b1"]);
+  });
+
+  it("без повторов: показанный раньше и найденный двумя запросами; YouTube только добирает места", () => {
+    expect(ids([video("был"), video("новый"), video("новый", {}, "b")], new Set(["tiktok:был"]))).toEqual(["новый"]);
+    expect(ids([video("yt", { source: "youtube", views: 9_000_000 }), video("tt1"), video("tt2")], new Set(), { perTopic: 2 })).toEqual(["tt1", "tt2"]);
+    expect(ids([video("yt", { source: "youtube", views: 9_000_000 }), video("tt1")])).toEqual(["tt1", "yt"]);
+  });
+});
+
+describe("мелочи", () => {
+  it("пометки выпуска", () => {
+    const r = (source: SourceReport["source"], status: SourceReport["status"]): SourceReport => ({ source, status, queries: 1, received: 0, hits: 0, usd: null, error: null });
+    expect(digestNotes([r("tiktok", "ok"), r("instagram", "ok")])).toEqual([]);
+    expect(digestNotes([r("tiktok", "failed"), r("instagram", "partial"), r("youtube", "ok")])).toEqual([
+      "⚠️ TikTok сегодня не собран, добавлен запасной YouTube", "⚠️ Instagram собран не полностью",
+    ]);
+    expect(digestNotes([r("tiktok", "failed"), r("instagram", "ok")])).toEqual(["⚠️ TikTok сегодня не собран"]);
+  });
+
+  it("10 выпусков по умолчанию укладываются в бесплатные $5, даже по пределам; Starter — по запросу на запуск", () => {
+    const s = defaultSettings().ideas;
+    const c = digestCost(s);
+    expect(c.usd).toBeCloseTo(0.39, 2);
+    expect(c.maxUsd * 10 + 0.09).toBeLessThan(5);
+    const paid = digestCost({ ...s, actorTiktok: "apidojo/tiktok-scraper", actorInstagram: "apidojo/instagram-scraper", queriesTiktok: 30, queriesInstagram: 30 });
+    expect(paid.usd).toBeCloseTo(0.24, 2);
+  });
+
+  it("у каждого сборщика из Настроек есть формат", () => {
+    expect(Object.keys(SCRAPER_FORMATS).sort()).toEqual([...Object.keys(SCRAPERS.tiktok), ...Object.keys(SCRAPERS.instagram)].sort());
+  });
+
+  it("субтитры → текст; ссылки внутрь сервера не открываются; длительность YouTube", () => {
+    expect(vttText("WEBVTT\r\n\r\n1\r\n00:00:00.000 --> 00:00:01.000\r\n<b>Привет</b> &amp; салем\r\n\r\n00:00:01.000 --> 00:00:02.000\r\nПока\n\n00:00:02.000 --> 00:00:03.000\nПока")).toBe("Привет & салем Пока");
+    for (const bad of ["http://cdn.test/a", "https://127.0.0.1/a", "https://[::1]/a", "https://localhost/a", "https://redis.internal/a", "https://cdn.test:8443/a", "file:///etc/passwd", "нет"]) expect(safeUrl(bad)).toBeNull();
+    expect(safeUrl("https://v16.tiktokcdn.com/a?b=1")).not.toBeNull();
+    expect(isoSeconds("PT2M5S")).toBe(125);
+    expect(isoSeconds("P0D")).toBe(0);
+    expect(isoSeconds("?")).toBeNull();
+  });
+});
+
+// ---------- сбор целиком
+
+type Net = {
+  tiktok: (keywords: string[]) => unknown[];
+  instagram: (keywords: string[]) => unknown[];
+  /** Ответ на запуск актора вместо обычного. */
+  start?: (actor: string) => { status: number; body: unknown } | "сеть" | undefined;
+  runStatus: string;
+  message: string;
+  youtube: { id: string; views: number }[];
+};
+
+const ttRow = (keyword: string, id: string, o: Record<string, unknown> = {}) => ({
+  id, keyword, title: `ролик ${id}`, views: 90_000, likes: 5, comments: 1, shares: 2, hashtags: ["stage1"], channel: { username: "tuner" },
+  uploadedAtFormatted: ago(3), video: { duration: 40, cover: "https://p16.tiktokcdn.com/c.jpg" }, postPage: `https://www.tiktok.com/@tuner/video/${id}`,
+  subtitleInformation: [{ caption_format: "webvtt", language_code: "eng", url: "https://v16.tiktokcdn.com/en.vtt" }, { caption_format: "webvtt", language_code: "rus", url: "https://v16.tiktokcdn.com/ru.vtt" }], ...o,
+});
+const igRow = (keyword: string, shortcode: string, o: Record<string, unknown> = {}) => ({
+  recordType: "post", keyword, shortcode, url: `https://www.instagram.com/reel/${shortcode}/`, type: "reel", caption: `рилс ${shortcode}`, hashtags: [], takenAt: ago(1),
+  likeCount: null, commentCount: 3, playCount: 70_000, videoDuration: 20.5, displayUrl: "https://scontent.cdninstagram.com/c.jpg", videoUrl: "https://scontent.cdninstagram.com/v.mp4", ownerUsername: "garage", ...o,
+});
+
+function setup(topics: Topic[], over: Partial<IdeasSettings> = {}) {
+  const t = makeCtx({ env: { APIFY_TOKEN: "секрет", OPENAI_API_KEY: "o", GOOGLE_REFRESH_TOKEN: "g", GOOGLE_CLIENT_ID: "i", GOOGLE_CLIENT_SECRET: "s" } });
+  t.db.prepare("INSERT INTO settings (key, value, updated_at, updated_by) VALUES ('ideas', ?, '', '')").run(JSON.stringify({ ...defaultSettings().ideas, topics, ...over }));
+  const net: Net = { tiktok: () => [], instagram: () => [], runStatus: "SUCCEEDED", message: "", youtube: [] };
+  const calls: { url: URL; body: any }[] = [];
+  const runs: { actor: string; input: any; query: URLSearchParams; rows: unknown[] }[] = [];
+  /** Временные папки со звуком, которые есть на диске прямо во время расшифровки и после неё. */
+  const temp = () => fs.readdirSync(os.tmpdir()).filter((n) => n.startsWith("cf-ideas-"));
+  t.ctx.fetch = async (input, init) => {
+    const url = new URL(String(input));
+    const body = typeof init?.body === "string" && init.body.startsWith("{") ? JSON.parse(init.body) : init?.body;
+    calls.push({ url, body });
+    const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { "content-type": "application/json" } });
+    if (url.host === "api.apify.com") {
+      expect((init?.headers as Record<string, string>).authorization).toBe("Bearer секрет");
+      const act = /\/acts\/([^/]+)\/runs$/.exec(url.pathname);
+      if (act) {
+        const actor = act[1]!.replace("~", "/");
+        const custom = net.start?.(actor);
+        if (custom === "сеть") throw new TypeError("fetch failed");
+        if (custom) return json(custom.body, custom.status);
+        const words = body.keywords ?? body.hashtags ?? body.startUrls;
+        runs.push({ actor, input: body, query: url.searchParams, rows: actor.includes("tiktok") ? net.tiktok(words) : net.instagram(words) });
+        return json({ data: { id: `r${runs.length}`, status: "RUNNING", defaultDatasetId: `d${runs.length}` } }, 201);
+      }
+      const run = /\/actor-runs\/r(\d+)$/.exec(url.pathname);
+      if (run) return json({ data: { id: `r${run[1]}`, status: net.runStatus, statusMessage: net.message, defaultDatasetId: `d${run[1]}`, usageTotalUsd: 0.03 } });
+      const ds = /\/datasets\/d(\d+)\/items$/.exec(url.pathname);
+      if (ds) return json(runs[Number(ds[1]) - 1]!.rows);
+      if (url.pathname.endsWith("/users/me/limits")) return json({ data: { current: { monthlyUsageUsd: 1.5 }, limits: { maxMonthlyUsageUsd: 5 } } });
+    }
+    if (url.host === "oauth2.googleapis.com") return json({ access_token: "yt" });
+    if (url.pathname === "/youtube/v3/search") return json({ items: net.youtube.map((v) => ({ id: { videoId: v.id } })) });
+    if (url.pathname === "/youtube/v3/videos") {
+      return json({ items: net.youtube.map((v) => ({ id: v.id, snippet: { title: `шортс ${v.id}`, channelTitle: "канал", publishedAt: ago(2) }, statistics: { viewCount: String(v.views) }, contentDetails: { duration: "PT45S" } })) });
+    }
+    if (url.host === "v16.tiktokcdn.com") return new Response(`WEBVTT\n\n00:00.000 --> 00:01.000\nсубтитры ${url.pathname.slice(1, 3)}`);
+    if (url.host === "scontent.cdninstagram.com") return new Response("видео", { headers: { "content-type": "video/mp4" } });
+    if (url.pathname === "/v1/audio/transcriptions") {
+      expect(temp()).toHaveLength(1); // звук на диске только во время расшифровки
+      return json({ text: "речь из рилса", languages: [{ code: "ru" }] });
+    }
+    throw new Error(`лишний запрос ${url}`);
+  };
+  const collect = async () => {
+    enqueueDigest(t.ctx, null);
+    const line = await runNextDigest(t.ctx);
+    return { line, d: digestView(t.ctx).digest! };
+  };
+  const videos = () => t.db.prepare("SELECT * FROM digest_videos ORDER BY id").all() as any[];
+  const notes = () => t.db.prepare("SELECT title, body FROM notifications WHERE kind = 'ideas_error' ORDER BY id").all() as { title: string; body: string }[];
+  const addAdmin = () => t.db.prepare("INSERT INTO people (display_name, role, created_at) VALUES ('А', 'admin', '')").run();
+  return { t, net, calls, runs, collect, videos, notes, addAdmin, temp };
+}
+
+describe("сбор выпуска", () => {
+  beforeEach(() => void removeLeftovers());
+  const TOPICS = [topic("a", "чип тюнинг", ["#чиптюнинг"]), topic("b", "диагностика")];
+
+  it("критерии 1, 2, 5: список по правилам, по хештегу тоже, тексты есть, звука на диске нет; повтор — без показанных", async () => {
+    const x = setup(TOPICS);
+    x.net.tiktok = () => [ttRow("чип тюнинг", "1"), ttRow("#чиптюнинг", "2", { views: 200_000 }), ttRow("диагностика", "3", { views: 500 }), { noResults: true }];
+    x.net.instagram = () => [igRow("диагностика", "ig1"), igRow("чиптюнинг", "ig2", { playCount: 30_000 }), { recordType: "notice", message: "ничего" }, igRow("диагностика", "фото", { playCount: null, videoDuration: null, type: "photo" })];
+    const { d } = await x.collect();
+    expect(d.status).toBe("collected");
+    expect(d.notes).toEqual([]);
+    expect(d.topics.map((t) => [t.name, t.videos.map((v) => v.url.split("/").filter(Boolean).pop())])).toEqual([["Тема a", ["2", "1", "ig2"]], ["Тема b", ["ig1"]]]);
+    const rows = x.videos();
+    expect(rows.find((v) => v.external_id === "2")).toMatchObject({ query: "#чиптюнинг", views_per_day: 66667, transcript: "субтитры ru", transcript_from: "subtitles" });
+    expect(rows.find((v) => v.external_id === "ig2")).toMatchObject({ query: "#чиптюнинг", topic_id: "a" }); // сборщик вернул хештег без «#»
+    expect(rows.find((v) => v.external_id === "ig1")).toMatchObject({ transcript: "речь из рилса", transcript_from: "audio", likes: null });
+    expect(x.temp()).toEqual([]);
+    expect(d).toMatchObject({ apifyUsd: 0.06, credit: { usedUsd: 1.5, maxUsd: 5 } });
+    expect(x.calls.some((c) => c.url.host.includes("googleapis"))).toBe(false); // YouTube не нужен
+
+    const again = await x.collect();
+    expect(again.d.status).toBe("collected");
+    expect(again.d.topics.flatMap((t) => t.videos)).toEqual([]);
+    expect(x.videos()).toHaveLength(4);
+  });
+
+  it("запуски: предел суммы и роликов у каждого, запросы делятся по лимиту сборщика", async () => {
+    const x = setup(defaultSettings().ideas.topics);
+    x.net.tiktok = (w) => [ttRow(w[0]!, w[0]!)];
+    x.net.instagram = (w) => [igRow(w[0]!, w[0]!)];
+    await x.collect();
+    const tt = x.runs.filter((r) => r.actor === "xmolodtsov/tiktok-search-scraper");
+    const ig = x.runs.filter((r) => r.actor === "seemuapps/instagram-keyword-posts-scraper");
+    expect(tt.map((r) => r.input.keywords.length)).toEqual([10, 10]);
+    expect(ig.map((r) => r.input.keywords.length)).toEqual([5, 5]);
+    expect(tt[0]!.input).toMatchObject({ maxItems: 100, maxItemsPerKeyword: 10, dateRange: "THIS_WEEK" });
+    expect(ig[0]!.input).toMatchObject({ maxPostsPerKeyword: 10, dateFrom: "7 days" });
+    expect(tt[0]!.query.get("maxTotalChargeUsd")).toBe("0.04");
+    expect(ig[0]!.query.get("maxTotalChargeUsd")).toBe("0.2");
+  });
+
+  it("платный сборщик apidojo — выбором в Настройках: один запрос на запуск, пустое слово — не сбой", async () => {
+    const x = setup(TOPICS, { actorTiktok: "apidojo/tiktok-scraper", actorInstagram: "apidojo/instagram-scraper" });
+    x.net.tiktok = (w) => (w[0] === "диагностика" ? [{ noResults: true }] : [ttRow("", w[0]!, { keyword: undefined })]);
+    x.net.instagram = (w) => [{ code: `c${w[0]!.length}`, url: "https://www.instagram.com/p/c/", createdAt: ago(1), caption: "a #b", owner: { username: "u" }, video: { duration: 10, playCount: 20_000, url: "https://scontent.cdninstagram.com/v.mp4" } }];
+    const { d } = await x.collect();
+    expect(d.notes).toEqual([]);
+    expect(x.runs.filter((r) => r.actor.includes("tiktok")).map((r) => r.input.hashtags ?? r.input.keywords)).toEqual([["чип тюнинг"], ["диагностика"], ["чиптюнинг"]]);
+    expect(x.runs.find((r) => r.input.startUrls)?.input).toMatchObject({ getReels: true, maxItems: 10 });
+    expect(x.videos().filter((v) => v.source === "tiktok").map((v) => v.query).sort()).toEqual(["#чиптюнинг", "чип тюнинг"]);
+    expect(x.runs.filter((r) => r.actor.includes("instagram"))).toHaveLength(3);
+    expect(x.videos().filter((v) => v.source === "instagram").length).toBeGreaterThan(0);
+  });
+
+  it("критерий 3: TikTok выключен → запасной YouTube и пометка, без Уведомления и без расшифровки", async () => {
+    const x = setup(TOPICS, { tiktok: false });
+    x.addAdmin();
+    x.net.instagram = () => [igRow("диагностика", "ig1")];
+    x.net.youtube = [{ id: "y1", views: 400_000 }, { id: "y2", views: 100 }];
+    const { d } = await x.collect();
+    expect(d.notes).toEqual(["⚠️ TikTok выключен в Настройках, добавлен запасной YouTube"]);
+    expect(x.runs.every((r) => r.actor.includes("instagram"))).toBe(true);
+    // YouTube нашёлся по обеим Темам, показан один раз — и после роликов Instagram.
+    expect(x.videos().map((v) => [v.source, v.external_id, v.transcript])).toEqual([["instagram", "ig1", "речь из рилса"], ["youtube", "y1", null]]);
+    expect(x.calls.filter((c) => c.url.pathname === "/youtube/v3/search").every((c) => c.url.searchParams.get("regionCode") === "KZ" && c.url.searchParams.get("order") === "viewCount")).toBe(true);
+    expect(x.notes()).toEqual([]);
+  });
+
+  it("исчерпанный лимит (успешный пустой ответ) — «не собрано»: YouTube, пометка и Уведомление Админу", async () => {
+    const x = setup(TOPICS);
+    x.addAdmin();
+    x.net.message = "Free plan: monthly limit reached";
+    x.net.instagram = () => [igRow("диагностика", "ig1")];
+    x.net.youtube = [{ id: "y1", views: 400_000 }];
+    const { d } = await x.collect();
+    expect(d.status).toBe("collected");
+    expect(d.sources.map((r) => [r.source, r.status])).toEqual([["tiktok", "failed"], ["instagram", "ok"], ["youtube", "ok"]]);
+    expect(d.notes).toEqual(["⚠️ TikTok сегодня не собран, добавлен запасной YouTube"]);
+    expect(x.notes()).toHaveLength(1);
+    expect(x.notes()[0]!.title).toBe("Подборка идей собрана не полностью");
+    expect(x.notes()[0]!.body).toMatch(/TikTok сегодня не собран.*\nTikTok: пустой ответ.*Free plan: monthly limit reached/);
+  });
+
+  it("запасной YouTube выключен — только пометка", async () => {
+    const x = setup(TOPICS, { youtubeFallback: false });
+    x.net.instagram = () => [igRow("диагностика", "ig1")];
+    const { d } = await x.collect();
+    expect(d.notes).toEqual(["⚠️ TikTok сегодня не собран"]);
+    expect(x.calls.some((c) => c.url.host.includes("googleapis"))).toBe(false);
+  });
+
+  it("часть запусков не удалась — ролики остальных остаются, «собран не полностью», старт не повторяется", async () => {
+    const x = setup(defaultSettings().ideas.topics);
+    x.addAdmin();
+    let n = 0;
+    x.net.start = (a) => (a.includes("tiktok") && ++n === 1 ? "сеть" : undefined);
+    x.net.tiktok = (w) => [ttRow(w[0]!, "1")];
+    x.net.instagram = (w) => [igRow(w[0]!, "ig1")];
+    const { d } = await x.collect();
+    expect(n).toBe(2);
+    expect(d.sources[0]).toMatchObject({ status: "partial", received: 1 });
+    expect(d.notes).toEqual(["⚠️ TikTok собран не полностью"]);
+    expect(x.videos()).toHaveLength(2);
+    expect(x.notes()).toHaveLength(1);
+  });
+
+  it("упёрся в предел суммы или время — оплаченные ролики всё равно забираем", async () => {
+    const x = setup(TOPICS);
+    x.net.runStatus = "ABORTED";
+    x.net.tiktok = () => [ttRow("чип тюнинг", "1")];
+    x.net.instagram = () => [igRow("диагностика", "ig1")];
+    const { d } = await x.collect();
+    expect(d.sources.map((r) => r.status)).toEqual(["partial", "partial"]);
+    expect(x.videos()).toHaveLength(2);
+  });
+
+  it("не ответил никто — выпуск «не собран», ключ в текст ошибки не попадает", async () => {
+    const x = setup(TOPICS);
+    x.addAdmin();
+    x.net.start = () => ({ status: 402, body: { error: { message: "Monthly usage hard limit exceeded" } } });
+    x.t.ctx.secrets.write("GOOGLE_REFRESH_TOKEN", "", NOW); // YouTube не подключён
+    const { d, line } = await x.collect();
+    expect(d.status).toBe("failed");
+    expect(line).toMatch(/Monthly usage hard limit exceeded/);
+    expect(JSON.stringify([d, x.notes()])).not.toContain("секрет");
+  });
+
+  it("сбой текста ролика выпуск не роняет, звук удаляется и при ошибке", async () => {
+    const x = setup(TOPICS);
+    x.net.tiktok = () => [ttRow("чип тюнинг", "1", { subtitleInformation: null })];
+    x.net.instagram = () => [igRow("диагностика", "ig1", { videoUrl: "https://127.0.0.1/v.mp4" }), igRow("диагностика", "ig2")];
+    x.t.audio.result = { ok: false, noAudio: false, reason: "ffmpeg сломался" };
+    await x.collect();
+    const note = (id: string) => x.videos().find((v) => v.external_id === id).transcript_note;
+    expect(note("1")).toBe("у ролика нет субтитров");
+    expect(note("ig1")).toMatch(/ссылка не годится/);
+    expect(note("ig2")).toBe("ffmpeg сломался");
+    expect(x.temp()).toEqual([]);
+  });
+
+  it("перезапуск посреди выпуска: платный сбор не повторяется, остатки звука удаляются, Админ узнаёт", async () => {
+    const x = setup(TOPICS);
+    x.addAdmin();
+    const id = enqueueDigest(x.t.ctx, null);
+    x.t.db.prepare("UPDATE digests SET status = 'running' WHERE id = ?").run(id);
+    fs.mkdtempSync(`${os.tmpdir()}/cf-ideas-`);
+    expect(await resetStaleDigests(x.t.ctx)).toBe(1);
+    expect(x.temp()).toEqual([]);
+    expect(await runNextDigest(x.t.ctx)).toBeNull();
+    expect(x.runs).toHaveLength(0);
+    expect(x.notes()[0]!.body).toMatch(/перезапуск/);
+  });
+});
+
+describe("пробный сбор в панели", () => {
+  let t: T;
+  let app: Awaited<ReturnType<typeof makeApp>>;
+  let admin: Browser;
+  beforeEach(async () => {
+    t = makeCtx();
+    app = await makeApp(t);
+    admin = await installAdmin(t, app);
+  });
+
+  it("Админ видит цену и ставит выпуск в очередь; второй, пока идёт первый, — нельзя; в Журнале строка", async () => {
+    const before = await admin.get("/api/digests/last");
+    expect(before.json).toMatchObject({ digest: null });
+    expect(before.json.cost.usd).toBeCloseTo(0.39, 2);
+    const r = await admin.post("/api/digests");
+    expect(r.json.digest).toMatchObject({ status: "queued" });
+    expect(t.fetchCalls.some((c) => c.url.includes("apify"))).toBe(false); // собирает работник
+    expect((await admin.post("/api/digests")).status).toBe(400);
+    expect((t.db.prepare("SELECT summary FROM audit_log ORDER BY id DESC LIMIT 1").get() as any).summary).toBe("Подборка идей: пробный сбор №1");
+  });
+
+  it("без входа — закрыто; Уведомление о сбое ведёт в Настройки", async () => {
+    const anon = new Browser(app);
+    expect((await anon.post("/api/digests")).status).toBe(401);
+    expect((await anon.get("/api/digests/last")).status).toBe(401);
+    await admin.post("/api/digests");
+    await runNextDigest(t.ctx); // токена Apify и YouTube нет — не собрано
+    expect(t.telegram.lastTo(ADMIN_TG)!.text).toMatch(/Подборка идей не собрана[\s\S]*не задан токен[\s\S]*\/settings\/ideas/);
+  });
+});

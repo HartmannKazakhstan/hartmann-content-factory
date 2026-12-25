@@ -581,4 +581,54 @@ export const migrations: Migration[] = [
       );
     `,
   },
+  {
+    id: 14,
+    name: "Подборка идей: выпуски и ролики (тикет 40)",
+    sql: `
+      -- Выпуск Подборки: задача работнику и её итог. sources — JSON SourceReport[] (как собралась каждая Площадка),
+      -- topics — JSON [{id, name}] включённых Тем: Тема без роликов в выпуске — «свежих хитов нет».
+      CREATE TABLE digests (
+        id               INTEGER PRIMARY KEY,
+        status           TEXT NOT NULL DEFAULT 'queued' CHECK (status IN ('queued', 'running', 'collected', 'failed')),
+        requested_by     INTEGER REFERENCES people (id),   -- NULL — по расписанию (тикет 41)
+        created_at       TEXT NOT NULL,
+        started_at       TEXT,
+        finished_at      TEXT,
+        sources          TEXT NOT NULL DEFAULT '[]',
+        topics           TEXT NOT NULL DEFAULT '[]',
+        apify_usd        REAL,                             -- списано за выпуск; NULL — Apify ещё не посчитал
+        credit_used_usd  REAL,                             -- расход и предел кредита Apify за месяц
+        credit_max_usd   REAL,
+        error            TEXT
+      );
+      -- Чужие ролики выпуска. Сами видео и звук не хранятся. UNIQUE — ролик показываем один раз.
+      CREATE TABLE digest_videos (
+        id               INTEGER PRIMARY KEY,
+        digest_id        INTEGER NOT NULL REFERENCES digests (id) ON DELETE CASCADE,
+        position         INTEGER NOT NULL,
+        source           TEXT NOT NULL CHECK (source IN ('tiktok', 'instagram', 'youtube')),
+        external_id      TEXT NOT NULL,
+        url              TEXT NOT NULL,
+        topic_id         TEXT NOT NULL,
+        topic            TEXT NOT NULL,
+        query            TEXT NOT NULL,                     -- слово или #хештег, по которому нашёлся
+        caption          TEXT NOT NULL,
+        hashtags         TEXT NOT NULL DEFAULT '[]',
+        author           TEXT NOT NULL,
+        views            INTEGER NOT NULL,
+        views_per_day    INTEGER NOT NULL,
+        likes            INTEGER,
+        comments         INTEGER,
+        shares           INTEGER,
+        duration_sec     REAL NOT NULL,
+        published_at     TEXT NOT NULL,
+        cover_url        TEXT,                              -- временная ссылка сборщика
+        transcript       TEXT,                              -- NULL — без расшифровки, почему — transcript_note
+        transcript_from  TEXT CHECK (transcript_from IN ('subtitles', 'audio')),
+        transcript_note  TEXT,
+        UNIQUE (source, external_id)
+      );
+      CREATE INDEX digest_videos_digest ON digest_videos (digest_id, position);
+    `,
+  },
 ];

@@ -85,7 +85,7 @@ function noteIcon(kind: string): ReactNode {
   if (kind.startsWith("login")) return NOTE_ICON.lock;
   if (kind === "rejected") return NOTE_ICON.x;
   if (kind === "report_ready") return icons.reports;
-  if (kind === "ideas_ready") return icons.ideas;
+  if (kind === "ideas_ready" || kind === "ideas_error") return icons.ideas;
   if (kind === "texts_ready") return NOTE_ICON.text;
   return NOTE_ICON.done;
 }

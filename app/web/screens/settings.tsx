@@ -23,7 +23,8 @@ import {
   diffSection,
   normalizeSection,
   normalizeTime,
-  searchWords,
+  SCRAPERS,
+  searchQueries,
   type Change,
   type IdeasSettings,
   type Lang,
@@ -36,6 +37,7 @@ import {
 import { PLATFORMS, type Platform } from "../../src/domain/types.ts";
 import { icons } from "../icons.tsx";
 import { ApiError, ErrorMsg, Seg, api, fmtTime, useApi, useToast } from "../lib.tsx";
+import type { DigestView } from "../../src/services/digests.ts";
 import type { StatsView } from "../../src/services/stats.ts";
 import type { BackupView } from "../../src/services/backup.ts";
 import { People } from "./admin.tsx";
@@ -157,7 +159,7 @@ export function Settings({ path, go }: { path: string; go: (to: string) => void 
           {sec === "notify" && <MyNotify />}
           {draft && data && sec === "platforms" && <Platforms value={draft.platforms} set={(fn) => set("platforms", fn)} />}
           {draft && sec === "report" && <Report value={draft.report} set={(fn) => set("report", fn)} stats={data?.stats} />}
-          {draft && sec === "ideas" && <Ideas value={draft.ideas} set={(fn) => set("ideas", fn)} />}
+          {draft && sec === "ideas" && <Ideas value={draft.ideas} set={(fn) => set("ideas", fn)} dirty={dirty} />}
           {draft && sec === "models" && <Models value={draft.models} set={(fn) => set("models", fn)} claude={data?.claude} />}
           {draft && data && sec === "storage" && <Storage value={draft.storage} set={(fn) => set("storage", fn)} admins={data.admins} disk={data.disk} backup={data.backup} />}
           {!data && !error && sec !== "ops" && sec !== "notify" && <div className="dim">Загрузка…</div>}
@@ -520,11 +522,11 @@ function Nights({ stats }: { stats: StatsView }) {
 
 // ---------- Подборка идей
 
-function Ideas({ value: s, set }: { value: IdeasSettings; set: (fn: (v: IdeasSettings) => IdeasSettings) => void }) {
+function Ideas({ value: s, set, dirty }: { value: IdeasSettings; set: (fn: (v: IdeasSettings) => IdeasSettings) => void; dirty: boolean }) {
   const [adding, setAdding] = useState<Topic | null>(null);
   const up = (patch: Partial<IdeasSettings>) => set((v) => ({ ...v, ...patch }));
   const upTopic = (id: string, patch: Partial<Topic>) => set((v) => ({ ...v, topics: v.topics.map((t) => (t.id === id ? { ...t, ...patch } : t)) }));
-  const words = searchWords(s.topics);
+  const queries = searchQueries(s.topics);
   const num = (k: keyof IdeasSettings) => ({
     value: String(s[k]),
     inputMode: "numeric" as const,
@@ -537,11 +539,12 @@ function Ideas({ value: s, set }: { value: IdeasSettings; set: (fn: (v: IdeasSet
     setAdding(null);
   };
   return (
+    <>
     <section className="card stack" style={{ gap: 24 }}>
       <div className="head-row">
         <div>
           <h2>Подборка идей</h2>
-          <div className="desc">Чужие ролики по Темам, которые выстрелили, и сценарии для нас. Пока только сохраняется — выпуски начнутся на этапе «идеи».</div>
+          <div className="desc">Чужие ролики по Темам, которые выстрелили, и сценарии для нас. Пока работает только пробный сбор (ниже) — выпуски по расписанию появятся позже.</div>
         </div>
         <span className="sp" />
         <Toggle label="Подборка идей" on={s.enabled} onChange={(enabled) => up({ enabled })} />
@@ -569,7 +572,7 @@ function Ideas({ value: s, set }: { value: IdeasSettings; set: (fn: (v: IdeasSet
             </span>
           ))}
           {!adding && s.topics.length < LIMITS.topics && (
-            <button type="button" className="chip add" onClick={() => setAdding({ id: "", name: "", ru: "", kz: "", en: "", enabled: true })}>+ Тема</button>
+            <button type="button" className="chip add" onClick={() => setAdding({ id: "", name: "", ru: "", kz: "", en: "", tags: [], enabled: true })}>+ Тема</button>
           )}
         </div>
       </Field>
@@ -581,7 +584,7 @@ function Ideas({ value: s, set }: { value: IdeasSettings; set: (fn: (v: IdeasSet
           <button type="button" className="btn" onClick={() => setAdding(null)}>Отмена</button>
         </div>
       )}
-      <Field label="Слова поиска" hint={`${words} из ${LIMITS.searchWords} во включённых Темах · каждое слово — отдельный запрос`}>
+      <Field label="Слова поиска и хештеги" hint={`${queries} из ${s.maxQueries} во включённых Темах · каждое слово и хештег — отдельный запрос`}>
         <div className="topics">
           <div className="th"><span>Тема</span><span>RU</span><span>KZ</span><span>EN</span></div>
           {s.topics.map((t) => (
@@ -591,6 +594,9 @@ function Ideas({ value: s, set }: { value: IdeasSettings; set: (fn: (v: IdeasSet
                 <input key={l} type="text" aria-label={`${t.name} ${l.toUpperCase()}`} placeholder={l.toUpperCase()} value={t[l]} maxLength={LIMITS.word}
                   onChange={(e) => upTopic(t.id, { [l]: e.target.value })} />
               ))}
+              {/* Пока человек печатает — просто строка; к виду «#тег» приводит сервер при сохранении. */}
+              <input type="text" className="tags" aria-label={`${t.name} хештеги`} placeholder={`#хештеги, до ${LIMITS.topicTags}`} value={Array.isArray(t.tags) ? t.tags.join(" ") : (t.tags as string)}
+                onChange={(e) => upTopic(t.id, { tags: e.target.value as unknown as string[] })} />
             </div>
           ))}
         </div>
@@ -601,14 +607,131 @@ function Ideas({ value: s, set }: { value: IdeasSettings; set: (fn: (v: IdeasSet
           <Field label="Максимальная длина ролика" hint="секунд"><input type="text" className="num" {...num("maxDurationSec")} /></Field>
           <Field label="Роликов на Тему в выпуске"><input type="text" className="num" {...num("perTopic")} /></Field>
           <Field label="Роликов в выпуске, не больше"><input type="text" className="num" {...num("maxPerDigest")} /></Field>
-          <Field label="Результатов на слово" hint="с каждой Площадки"><input type="text" className="num" {...num("perWord")} /></Field>
-          <Field label="Сборщик TikTok" hint="актор Apify"><input type="text" value={s.actorTiktok} onChange={(e) => up({ actorTiktok: e.target.value })} /></Field>
-          <Field label="Сборщик Instagram" hint="актор Apify"><input type="text" value={s.actorInstagram} onChange={(e) => up({ actorInstagram: e.target.value })} /></Field>
+          <Field label="Роликов на один запрос" hint="слово или хештег"><input type="text" className="num" {...num("perWord")} /></Field>
+          <Field label="Слов и хештегов всего, не больше"><input type="text" className="num" {...num("maxQueries")} /></Field>
         </div>
+        {(["Tiktok", "Instagram"] as const).map((p) => {
+          const id = p === "Tiktok" ? "tiktok" : "instagram";
+          const name = PLATFORM_NAMES[id];
+          return (
+            <div key={p} className="stack" style={{ gap: 12, marginTop: 16 }}>
+              <Row title={`Собирать ${name}`} hint="выключено — вместо него запасной YouTube">
+                <Toggle label={`Собирать ${name}`} on={s[id]} onChange={(v) => up({ [id]: v })} />
+              </Row>
+              {s[id] && (
+                <div className="g2">
+                  <Field label={`Сборщик ${name}`} hint="сервис Apify">
+                    <select value={s[`actor${p}`]} aria-label={`Сборщик ${name}`} onChange={(e) => up({ [`actor${p}`]: e.target.value })}>
+                      {Object.entries(SCRAPERS[id]).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+                    </select>
+                  </Field>
+                  <Field label="Запросов на выпуск" hint="остальные слова — в следующих выпусках"><input type="text" className="num" {...num(`queries${p}`)} /></Field>
+                  <Field label="Роликов за один запуск" hint={`бесплатно до ${id === "tiktok" ? 100 : 50}`}><input type="text" className="num" {...num(`runItems${p}`)} /></Field>
+                  <Field label="Предел суммы запуска" hint="$"><input type="text" className="num" {...num(`runCap${p}Usd`)} /></Field>
+                </div>
+              )}
+            </div>
+          );
+        })}
+        {s.instagram && (
+          <Row title="Хештеги в Instagram" hint="выключите, если сборщик по хештегам ничего не находит">
+            <Toggle label="Хештеги в Instagram" on={s.instagramTags} onChange={(instagramTags) => up({ instagramTags })} />
+          </Row>
+        )}
         <Row title="Запасной YouTube" hint="если TikTok или Instagram в этот раз не собрались">
           <Toggle label="Запасной YouTube" on={s.youtubeFallback} onChange={(youtubeFallback) => up({ youtubeFallback })} />
         </Row>
       </details>
+    </section>
+    <DigestTrial dirty={dirty} />
+    </>
+  );
+}
+
+const count = (n: number) => n.toLocaleString("ru-RU");
+const SOURCE_STATUS = { ok: "собран", partial: "собран не полностью", failed: "не собран", off: "выключен" } as const;
+
+/** Пробный сбор Подборки (тикет 40): что сборщики нашли по сохранённым Темам. Стоит кредита Apify — сначала показываем цену. */
+function DigestTrial({ dirty }: { dirty: boolean }) {
+  const { data, error, reload } = useApi<DigestView>("/digests/last");
+  const [ask, setAsk] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const d = data?.digest;
+  const busy = d?.status === "queued" || d?.status === "running";
+  useEffect(() => {
+    if (!busy) return;
+    const t = setInterval(reload, 5000);
+    return () => clearInterval(t);
+  }, [busy, reload]);
+  // Цена зависит от настроек: после сохранения спрашиваем заново.
+  useEffect(() => { if (!dirty) reload(); }, [dirty, reload]);
+  const start = async () => {
+    setAsk(false);
+    setErr(null);
+    try {
+      await api("/digests", {});
+      reload();
+    } catch (e) {
+      setErr(e instanceof ApiError ? e.message : "Сервер не отвечает");
+    }
+  };
+  return (
+    <section className="card stack" style={{ gap: 16 }}>
+      <div className="head-row">
+        <div>
+          <h2>Пробный сбор</h2>
+          <div className="desc">Собирает ролики по сохранённым Темам один раз, без разбора ИИ. Показанный ролик в следующие выпуски не попадёт.</div>
+        </div>
+        <span className="sp" />
+        {data && !ask && <button type="button" className="btn p" disabled={busy || dirty} onClick={() => setAsk(true)}>{busy ? "Собирается…" : "Собрать"}</button>}
+      </div>
+      <ErrorMsg error={error ?? err} />
+      {dirty && <div className="desc">Сначала сохраните изменения.</div>}
+      {ask && data && (
+        <div className="stack" style={{ gap: 12 }}>
+          <div>
+            Apify спишет около <b>{usd(data.cost.usd)}</b> из бесплатных $5 в месяц, не больше {usd(data.cost.maxUsd)}. Ещё до $0,05 — расшифровка звука роликов Instagram в OpenAI.
+          </div>
+          <div className="btns">
+            <button type="button" className="btn p" onClick={start}>Собрать</button>{" "}
+            <button type="button" className="btn" onClick={() => setAsk(false)}>Отмена</button>
+          </div>
+        </div>
+      )}
+      {busy && <div className="desc">Обычно занимает несколько минут. Страницу можно закрыть.</div>}
+      {d && !busy && (
+        <>
+          <div className="desc">
+            Выпуск №{d.id} · {fmtTime(d.finishedAt)}
+            {d.apifyUsd !== null && <> · списано {usd(d.apifyUsd)}</>}
+            {d.credit && <> · Apify за месяц: {usd(d.credit.usedUsd)} из {usd(d.credit.maxUsd)}</>}
+          </div>
+          {d.notes.map((n) => <div key={n}>{n}</div>)}
+          {d.sources.length === 0 && d.error && <div>⚠️ {d.error}</div>}
+          {d.sources.map((r) => (
+            <div key={r.source} className="desc">
+              {r.name}: {SOURCE_STATUS[r.status]}
+              {r.status !== "off" && <> · запросов {r.queries} · получено {r.received} · прошло порог {r.hits}</>}
+              {r.error && <> · {r.error}</>}
+            </div>
+          ))}
+          {d.status === "collected" && d.topics.map((t) => (
+            <div key={t.name} className="stack" style={{ gap: 8 }}>
+              <b>{t.name}</b>
+              {t.videos.length === 0 && <div className="desc">свежих хитов нет</div>}
+              {t.videos.map((v) => (
+                <div key={v.id} style={{ overflowWrap: "anywhere" }}>
+                  <a href={v.url} target="_blank" rel="noreferrer noopener">{v.caption.split("\n")[0]!.slice(0, 120) || "без подписи"}</a>
+                  <div className="desc">
+                    {v.source} · {v.author} · {count(v.views)} просмотров · {count(v.viewsPerDay)} в сутки · {Math.round(v.durationSec)} с · вышел {fmtTime(v.publishedAt)} · найден по «{v.query}»
+                  </div>
+                  {v.transcript ? <details className="more" style={{ borderTop: 0, paddingTop: 6 }}><summary>Текст ролика</summary><div className="desc">{v.transcript}</div></details> : <div className="desc">Без текста: {v.transcriptNote}</div>}
+                </div>
+              ))}
+            </div>
+          ))}
+        </>
+      )}
     </section>
   );
 }

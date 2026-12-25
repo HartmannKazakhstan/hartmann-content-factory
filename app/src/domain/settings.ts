@@ -29,7 +29,8 @@ export type ReportSettings = {
   viralFactor: number;
 };
 
-export type Topic = { id: string; name: string; ru: string; kz: string; en: string; enabled: boolean };
+/** Тема: слова поиска RU / KZ / EN и до 3 хештегов (тикет 45). Каждое слово и каждый хештег — отдельный запрос. */
+export type Topic = { id: string; name: string; ru: string; kz: string; en: string; tags: string[]; enabled: boolean };
 
 export type IdeasSettings = {
   enabled: boolean;
@@ -40,10 +41,28 @@ export type IdeasSettings = {
   maxDurationSec: number;
   perTopic: number;
   maxPerDigest: number;
+  /** Роликов на один запрос (слово или хештег) с каждой Площадки. */
   perWord: number;
+  /** Сколько слов и хештегов всего можно завести во включённых Темах. */
+  maxQueries: number;
   youtubeFallback: boolean;
+  /** Собирать ли с Площадки; выключено — вместо неё запасной YouTube. */
+  tiktok: boolean;
+  instagram: boolean;
+  /** Сборщик (актор Apify) — из списка SCRAPERS: у каждого свой формат запроса и ответа. */
   actorTiktok: string;
   actorInstagram: string;
+  /** Запросов на выпуск; если Тем и слов больше, следующий выпуск берёт следующие по кругу. */
+  queriesTiktok: number;
+  queriesInstagram: number;
+  /** Роликов за один запуск сборщика (лимит бесплатного плана Apify: 100 и 50). */
+  runItemsTiktok: number;
+  runItemsInstagram: number;
+  /** Предел суммы одного запуска, $ (maxTotalChargeUsd). */
+  runCapTiktokUsd: number;
+  runCapInstagramUsd: number;
+  /** Искать ли в Instagram по хештегам (⚠️ у бесплатного сборщика не проверено, тикет 39). */
+  instagramTags: boolean;
   topics: Topic[];
 };
 
@@ -143,6 +162,18 @@ export const MODEL_TASKS: Record<ModelTask, [string, string]> = {
   notes: ["Разбор Заметки", "дата события и суть"],
 };
 
+/** Сборщики роликов, формат которых сервис знает (тикеты 39, 40): имя актора Apify → подпись в Настройках. */
+export const SCRAPERS: Record<"tiktok" | "instagram", Record<string, string>> = {
+  tiktok: {
+    "xmolodtsov/tiktok-search-scraper": "xmolodtsov · бесплатный план",
+    "apidojo/tiktok-scraper": "apidojo · нужен тариф Apify Starter ($19 в месяц)",
+  },
+  instagram: {
+    "seemuapps/instagram-keyword-posts-scraper": "seemuapps · бесплатный план",
+    "apidojo/instagram-scraper": "apidojo · нужен тариф Apify Starter ($19 в месяц)",
+  },
+};
+
 /** Ограничения ввода. */
 export const LIMITS = {
   slots: 12,
@@ -151,11 +182,9 @@ export const LIMITS = {
   hashtag: 60,
   signature: 300,
   topics: 15,
-  /** Всего слов поиска во включённых Темах (тикет 19). */
-  searchWords: 15,
+  topicTags: 3,
   topicName: 60,
   word: 60,
-  actor: 100,
 };
 
 // ---------- значения по умолчанию
@@ -171,6 +200,15 @@ const INSTRUCTIONS: Record<Platform, string> = {
   threads: "Коротко: одна живая фраза, как реплика в разговоре. Можно вопрос к аудитории.",
 };
 
+/** Стартовые слова KZ / EN и хештеги (тикет 40): предложил ИИ, казахские проверяет пользователь, правит Админ. */
+const STARTER: Record<string, Pick<Topic, "kz" | "en" | "tags">> = {
+  t1: { kz: "көлікке чип тюнинг", en: "chip tuning", tags: ["#чиптюнинг", "#chiptuning", "#stage1"] },
+  t2: { kz: "көлік диагностикасы", en: "car diagnostics", tags: ["#автодиагностика", "#диагностикаавто", "#cardiagnostics"] },
+  t3: { kz: "автосервис жабдықтары", en: "auto repair shop equipment", tags: ["#автосервис", "#оборудованиедляавтосервиса", "#garageequipment"] },
+  t4: { kz: "ЭБУ жөндеу", en: "ECU repair", tags: ["#ремонтэбу", "#прошивкаэбу", "#ecurepair"] },
+  t5: { kz: "автосервис бизнесі", en: "auto repair business", tags: ["#автобизнес", "#сто", "#autorepairshop"] },
+};
+
 export function defaultSettings(): Settings {
   const platforms = {} as Record<Platform, PlatformSettings>;
   for (const p of PLATFORMS) {
@@ -184,7 +222,7 @@ export function defaultSettings(): Settings {
       method: METHODS[p][0]!,
     };
   }
-  const topic = (id: string, name: string): Topic => ({ id, name, ru: name, kz: "", en: "", enabled: true });
+  const topic = (id: string, name: string): Topic => ({ id, name, ru: name, ...STARTER[id]!, enabled: true });
   return {
     platforms,
     report: {
@@ -204,10 +242,21 @@ export function defaultSettings(): Settings {
       maxDurationSec: 180,
       perTopic: 3,
       maxPerDigest: 10,
-      perWord: 20,
+      // Бесплатный план Apify (тикет 39): 10 выпусков в месяц укладываются в $5.
+      perWord: 10,
+      maxQueries: 30,
       youtubeFallback: true,
-      actorTiktok: "apidojo/tiktok-scraper",
-      actorInstagram: "apidojo/instagram-scraper",
+      tiktok: true,
+      instagram: true,
+      actorTiktok: "xmolodtsov/tiktok-search-scraper",
+      actorInstagram: "seemuapps/instagram-keyword-posts-scraper",
+      queriesTiktok: 20,
+      queriesInstagram: 10,
+      runItemsTiktok: 100,
+      runItemsInstagram: 50,
+      runCapTiktokUsd: 0.04,
+      runCapInstagramUsd: 0.2,
+      instagramTags: true,
       topics: [
         topic("t1", "чип-тюнинг"),
         topic("t2", "диагностика авто"),
@@ -251,6 +300,12 @@ const int = (v: unknown, what: string, min: number, max: number): number => {
   const n = typeof v === "string" ? Number(v.replace(/\s/g, "")) : v;
   if (typeof n !== "number" || !Number.isInteger(n) || n < min || n > max) fail(`${what}: целое число от ${min} до ${max}`);
   return n as number;
+};
+
+const money = (v: unknown, what: string, min: number, max: number): number => {
+  const n = typeof v === "string" ? Number(v.replace(/[\s$]/g, "").replace(",", ".")) : v;
+  if (typeof n !== "number" || !Number.isFinite(n) || n < min || n > max) fail(`${what}: сумма от ${min} до ${max}`);
+  return Math.round((n as number) * 1000) / 1000;
 };
 
 /** «9:5», «09:05», « 9.05 » → «09:05». */
@@ -317,7 +372,7 @@ function normalizeReport(v: unknown): ReportSettings {
   };
 }
 
-function normalizeTopics(v: unknown): Topic[] {
+function normalizeTopics(v: unknown, maxQueries: number): Topic[] {
   if (!Array.isArray(v)) return fail("Темы: ожидался список");
   if (v.length > LIMITS.topics) fail(`Темы: не больше ${LIMITS.topics}`);
   const ids = new Set<string>();
@@ -334,30 +389,31 @@ function normalizeTopics(v: unknown): Topic[] {
       ru: text(o.ru ?? "", `${name}, слово RU`, LIMITS.word),
       kz: text(o.kz ?? "", `${name}, слово KZ`, LIMITS.word),
       en: text(o.en ?? "", `${name}, слово EN`, LIMITS.word),
+      tags: normalizeHashtags(o.tags ?? [], `Тема «${name}», хештеги`),
       enabled: bool(o.enabled, `${name}, включена`),
     };
-    if (topic.enabled && !topic.ru && !topic.kz && !topic.en) fail(`Тема «${name}»: нужно хотя бы одно слово поиска`);
+    if (topic.tags.length > LIMITS.topicTags) fail(`Тема «${name}»: не больше ${LIMITS.topicTags} хештегов`);
+    if (topic.enabled && !topic.ru && !topic.kz && !topic.en && !topic.tags.length) fail(`Тема «${name}»: нужно хотя бы одно слово поиска или хештег`);
     return topic;
   });
   const names = topics.map((t) => t.name.toLowerCase());
   const dup = names.find((n, i) => names.indexOf(n) !== i);
   if (dup) fail(`Тема «${dup}» повторяется`);
-  if (searchWords(topics) > LIMITS.searchWords) fail(`Темы: не больше ${LIMITS.searchWords} слов поиска во включённых Темах`);
+  if (searchQueries(topics) > maxQueries) fail(`Темы: не больше ${maxQueries} слов и хештегов во включённых Темах`);
   return topics;
 }
 
-/** Сколько запросов к сборщику даст выпуск: слова RU/KZ/EN включённых Тем. */
-export function searchWords(topics: Topic[]): number {
-  return topics.filter((t) => t.enabled).reduce((n, t) => n + [t.ru, t.kz, t.en].filter(Boolean).length, 0);
+/** Сколько всего запросов во включённых Темах: слова RU/KZ/EN и хештеги. */
+export function searchQueries(topics: Topic[]): number {
+  // В черновике панели хештеги — ещё строка: считаем по словам.
+  const tags = (v: string[] | string) => (typeof v === "string" ? v.split(/[\s,;]+/) : v).filter(Boolean).length;
+  return topics.filter((t) => t.enabled).reduce((n, t) => n + [t.ru, t.kz, t.en].filter(Boolean).length + tags(t.tags), 0);
 }
 
 function normalizeIdeas(v: unknown): IdeasSettings {
-  const o = obj(v, "Подборка идей");
-  const actor = (x: unknown, what: string) => {
-    const s = text(x, what, LIMITS.actor);
-    if (!/^[\w.-]+[/~][\w.-]+$/.test(s)) fail(`${what}: имя актора Apify в виде автор/актор`);
-    return s;
-  };
+  // Чего нет (панель открыта до обновления) — значение по умолчанию.
+  const o: Record<string, unknown> = { ...defaultSettings().ideas, ...upgradeIdeas(obj(v, "Подборка идей")) };
+  const maxQueries = int(o.maxQueries, "Подборка, слов и хештегов всего", 1, 90);
   return {
     enabled: bool(o.enabled, "Подборка идей"),
     everyDays: oneOf(o.everyDays, IDEAS_EVERY, "Подборка, как часто"),
@@ -367,12 +423,48 @@ function normalizeIdeas(v: unknown): IdeasSettings {
     maxDurationSec: int(o.maxDurationSec, "Подборка, максимальная длина", 15, 3600),
     perTopic: int(o.perTopic, "Подборка, роликов на Тему", 1, 10),
     maxPerDigest: int(o.maxPerDigest, "Подборка, роликов в выпуске", 1, 30),
-    perWord: int(o.perWord, "Подборка, результатов на слово", 5, 100),
+    perWord: int(o.perWord, "Подборка, роликов на запрос", 5, 50),
+    maxQueries,
     youtubeFallback: bool(o.youtubeFallback, "Подборка, запасной YouTube"),
-    actorTiktok: actor(o.actorTiktok, "Сборщик TikTok"),
-    actorInstagram: actor(o.actorInstagram, "Сборщик Instagram"),
-    topics: normalizeTopics(o.topics),
+    tiktok: bool(o.tiktok, "Подборка, собирать TikTok"),
+    instagram: bool(o.instagram, "Подборка, собирать Instagram"),
+    actorTiktok: oneOf(o.actorTiktok, Object.keys(SCRAPERS.tiktok), "Сборщик TikTok"),
+    actorInstagram: oneOf(o.actorInstagram, Object.keys(SCRAPERS.instagram), "Сборщик Instagram"),
+    queriesTiktok: int(o.queriesTiktok, "Подборка, запросов в TikTok", 1, 90),
+    queriesInstagram: int(o.queriesInstagram, "Подборка, запросов в Instagram", 1, 90),
+    runItemsTiktok: int(o.runItemsTiktok, "Подборка, роликов за запуск TikTok", 5, 1000),
+    runItemsInstagram: int(o.runItemsInstagram, "Подборка, роликов за запуск Instagram", 5, 1000),
+    runCapTiktokUsd: money(o.runCapTiktokUsd, "Предел суммы запуска TikTok, $", 0.005, 5),
+    runCapInstagramUsd: money(o.runCapInstagramUsd, "Предел суммы запуска Instagram, $", 0.005, 5),
+    instagramTags: bool(o.instagramTags, "Подборка, хештеги в Instagram"),
+    topics: normalizeTopics(o.topics, maxQueries),
   };
+}
+
+/**
+ * Раздел, сохранённый до тикета 40 (нет maxQueries): сборщики apidojo и 20 роликов на слово на бесплатном плане
+ * не работают (тикет 39) — берём новые умолчания; пустые KZ / EN и хештеги стартовых Тем заполняем предложенными.
+ * Всё остальное, что выбрал Админ, не трогаем.
+ */
+function upgradeIdeas(o: Record<string, unknown>): Record<string, unknown> {
+  if (o.maxQueries !== undefined) return o;
+  const { perWord, actorTiktok, actorInstagram, ...rest } = o;
+  if (!Array.isArray(o.topics) || o.topics.some((t) => !t || typeof t !== "object")) return rest;
+  const def = defaultSettings().ideas;
+  let free = def.maxQueries - searchQueries((o.topics as Topic[]).map((t) => ({ ...t, tags: t.tags ?? [] })));
+  const topics = (o.topics as Topic[]).map((t) => {
+    // Переименованная Тема — уже не стартовая: чужих слов ей не подставляем.
+    const s = def.topics.find((d) => d.id === t.id && d.name === t.name);
+    const next: Topic = { ...t, tags: t.tags ?? [] };
+    if (!s) return next;
+    // Не больше общего лимита: у Админа могли быть свои Темы.
+    const take = () => !t.enabled || free-- > 0;
+    if (!next.kz && take()) next.kz = s.kz;
+    if (!next.en && take()) next.en = s.en;
+    if (t.tags === undefined) next.tags = s.tags.filter(take);
+    return next;
+  });
+  return { ...rest, topics };
 }
 
 function normalizeModels(v: unknown): ModelSettings {
@@ -427,7 +519,7 @@ export function mergeDefaults<K extends SectionId>(id: K, stored: unknown): Sett
     for (const p of PLATFORMS) out[p] = { ...(def as Settings["platforms"])[p], ...((stored as any)[p] ?? {}) };
     return out as Settings[K];
   }
-  const merged: any = { ...def, ...(stored as object) };
+  const merged: any = { ...def, ...(id === "ideas" ? upgradeIdeas(stored as Record<string, unknown>) : (stored as object)) };
   if (id === "report") for (const k of ["daily", "weekly", "monthly"]) merged[k] = { ...(def as any)[k], ...(merged[k] ?? {}) };
   return merged;
 }
@@ -487,10 +579,20 @@ export function diffSection<K extends SectionId>(id: K, a: Settings[K], b: Setti
     add("Подборка — максимальная длина", `${x.maxDurationSec} с`, `${y.maxDurationSec} с`);
     add("Подборка — роликов на Тему", String(x.perTopic), String(y.perTopic));
     add("Подборка — роликов в выпуске", String(x.maxPerDigest), String(y.maxPerDigest));
-    add("Подборка — результатов на слово", String(x.perWord), String(y.perWord));
+    add("Подборка — роликов на запрос", String(x.perWord), String(y.perWord));
+    add("Подборка — слов и хештегов всего", String(x.maxQueries), String(y.maxQueries));
     add("Подборка — запасной YouTube", yes(x.youtubeFallback), yes(y.youtubeFallback));
+    add("Подборка — собирать TikTok", yes(x.tiktok), yes(y.tiktok));
+    add("Подборка — собирать Instagram", yes(x.instagram), yes(y.instagram));
     add("Сборщик TikTok", x.actorTiktok, y.actorTiktok);
     add("Сборщик Instagram", x.actorInstagram, y.actorInstagram);
+    add("TikTok — запросов на выпуск", String(x.queriesTiktok), String(y.queriesTiktok));
+    add("Instagram — запросов на выпуск", String(x.queriesInstagram), String(y.queriesInstagram));
+    add("TikTok — роликов за запуск", String(x.runItemsTiktok), String(y.runItemsTiktok));
+    add("Instagram — роликов за запуск", String(x.runItemsInstagram), String(y.runItemsInstagram));
+    add("TikTok — предел суммы запуска", `$${x.runCapTiktokUsd}`, `$${y.runCapTiktokUsd}`);
+    add("Instagram — предел суммы запуска", `$${x.runCapInstagramUsd}`, `$${y.runCapInstagramUsd}`);
+    add("Instagram — поиск по хештегам", yes(x.instagramTags), yes(y.instagramTags));
     const before = new Map(x.topics.map((t) => [t.id, t]));
     const after = new Map(y.topics.map((t) => [t.id, t]));
     for (const t of y.topics) {
@@ -501,6 +603,7 @@ export function diffSection<K extends SectionId>(id: K, a: Settings[K], b: Setti
         add(`Тема «${o.name}» — название`, o.name, t.name);
         add(`Тема «${t.name}»`, o.enabled ? "включена" : "выключена", t.enabled ? "включена" : "выключена");
         add(`Тема «${t.name}» — слова RU / KZ / EN`, words(o), words(t));
+        add(`Тема «${t.name}» — хештеги`, list(o.tags), list(t.tags));
       }
     }
     for (const o of x.topics) if (!after.has(o.id)) out.push({ section: id, label: `Тема «${o.name}»`, from: "была", to: "удалена" });
