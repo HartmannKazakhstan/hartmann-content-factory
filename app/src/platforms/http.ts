@@ -6,9 +6,10 @@ export type Fetch = typeof fetch;
 /**
  * JSON без потери точности: целые из 16+ цифр становятся строками.
  * У Meta ID больше 2^53 (тикет 25: user_id Threads …719 превращался в …720 и публикация падала).
+ * Хвост длинной дроби — не ID: Apify отдаёт суммы вроде 0.00012345678901234567 (тикет 40).
  */
 export function parseJsonSafe(text: string): any {
-  const quoted = text.replace(/("(?:[^"\\]|\\.)*")|(-?\d{16,})(?=\s*[,}\]])/g, (m, str, big) => (str ? str : `"${big}"`));
+  const quoted = text.replace(/("(?:[^"\\]|\\.)*")|(?<![\d.])(-?\d{16,})(?=\s*[,}\]])/g, (m, str, big) => (str ? str : `"${big}"`));
   return JSON.parse(quoted);
 }
 

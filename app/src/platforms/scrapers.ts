@@ -32,7 +32,9 @@ function auth(d: Deps): Record<string, string> {
   if (!key) throw new PlatformError("Apify: не задан токен (Настройки → Ключи)");
   return { authorization: `Bearer ${key}`, "content-type": "application/json" };
 }
-const apifyError = (r: HttpResult) => new PlatformError(`Apify: ${r.body?.error?.message ?? `HTTP ${r.status}`}`.slice(0, 240));
+/** Успешный код без нужных полей — сбой разбора у нас, а не отказ Apify: говорим об этом прямо. */
+const apifyError = (r: HttpResult, what: string) =>
+  new PlatformError(`Apify: ${r.body?.error?.message ?? (r.status < 300 ? `не удалось разобрать ответ — ${what}` : `HTTP ${r.status}`)}`.slice(0, 240));
 
 /**
  * Один запуск актора с пределом суммы. Старт не повторяем: оборвалась связь — запуск мог начаться и уже стоит денег.
@@ -44,7 +46,7 @@ async function runActor(d: ApifyDeps, actor: string, input: object, capUsd: numb
   const q = new URLSearchParams({ maxTotalChargeUsd: String(capUsd), timeout: String(RUN_TIMEOUT_SEC), waitForFinish: "60" });
   const start = await get(`acts/${actor.replace("/", "~")}/runs?${q}`, { method: "POST", body: JSON.stringify(input) });
   let run = start.body?.data;
-  if (start.status >= 300 || !run?.id) throw apifyError(start);
+  if (start.status >= 300 || !run?.id) throw apifyError(start, "запуск мог начаться и списать деньги, проверьте его в Apify");
   onStart(String(run.id));
   const deadline = d.now().getTime() + (RUN_TIMEOUT_SEC + 120) * 1000;
   let fails = 0;
@@ -56,7 +58,7 @@ async function runActor(d: ApifyDeps, actor: string, input: object, capUsd: numb
     }
     try {
       const r = await get(`actor-runs/${run.id}?waitForFinish=60`);
-      if (r.status !== 200 || !r.body?.data) throw apifyError(r);
+      if (r.status !== 200 || !r.body?.data) throw apifyError(r, "состояние запуска неизвестно");
       run = r.body.data;
       fails = 0;
     } catch (e) {
@@ -65,7 +67,7 @@ async function runActor(d: ApifyDeps, actor: string, input: object, capUsd: numb
     }
   }
   const items = await get(`datasets/${run.defaultDatasetId}/items?clean=true&limit=1000`);
-  if (items.status !== 200 || !Array.isArray(items.body)) throw apifyError(items);
+  if (items.status !== 200 || !Array.isArray(items.body)) throw apifyError(items, "ролики остались в Apify");
   const said = str(run.statusMessage).slice(0, 160);
   return { rows: items.body, problem: run.status === "SUCCEEDED" ? null : `запуск ${run.status}${said && `: ${said}`}`, said };
 }

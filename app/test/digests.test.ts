@@ -176,6 +176,8 @@ type Net = {
   runStatus: string;
   message: string;
   youtube: { id: string; views: number }[];
+  /** Поля сумм в ответе о запуске — сырым JSON, как их пишет Apify. */
+  sums: string;
 };
 
 const ttRow = (keyword: string, id: string, o: Record<string, unknown> = {}) => ({
@@ -191,7 +193,7 @@ const igRow = (keyword: string, shortcode: string, o: Record<string, unknown> = 
 function setup(topics: Topic[], over: Partial<IdeasSettings> = {}) {
   const t = makeCtx({ env: { APIFY_TOKEN: "секрет", OPENAI_API_KEY: "o", GOOGLE_REFRESH_TOKEN: "g", GOOGLE_CLIENT_ID: "i", GOOGLE_CLIENT_SECRET: "s" } });
   t.db.prepare("INSERT INTO settings (key, value, updated_at, updated_by) VALUES ('ideas', ?, '', '')").run(JSON.stringify({ ...defaultSettings().ideas, topics, ...over }));
-  const net: Net = { tiktok: () => [], instagram: () => [], runStatus: "SUCCEEDED", message: "", youtube: [] };
+  const net: Net = { tiktok: () => [], instagram: () => [], runStatus: "SUCCEEDED", message: "", youtube: [], sums: '"usageTotalUsd":0.03' };
   const calls: { url: URL; body: any }[] = [];
   const runs: { actor: string; input: any; query: URLSearchParams; rows: unknown[] }[] = [];
   /** Временные папки со звуком, которые есть на диске прямо во время расшифровки и после неё. */
@@ -211,10 +213,10 @@ function setup(topics: Topic[], over: Partial<IdeasSettings> = {}) {
         if (custom) return json(custom.body, custom.status);
         const words = body.keywords ?? body.hashtags ?? body.startUrls;
         runs.push({ actor, input: body, query: url.searchParams, rows: actor.includes("tiktok") ? net.tiktok(words) : net.instagram(words) });
-        return json({ data: { id: `r${runs.length}`, status: "RUNNING", defaultDatasetId: `d${runs.length}` } }, 201);
+        return new Response(`{"data":{"id":"r${runs.length}","status":"RUNNING","defaultDatasetId":"d${runs.length}",${net.sums}}}`, { status: 201 });
       }
       const run = /\/actor-runs\/r(\d+)$/.exec(url.pathname);
-      if (run) return json({ data: { id: `r${run[1]}`, status: net.runStatus, statusMessage: net.message, defaultDatasetId: `d${run[1]}`, usageTotalUsd: 0.03 } });
+      if (run) return new Response(`{"data":{"id":"r${run[1]}","status":"${net.runStatus}","statusMessage":"${net.message}","defaultDatasetId":"d${run[1]}",${net.sums}}}`);
       const ds = /\/datasets\/d(\d+)\/items$/.exec(url.pathname);
       if (ds) return json(runs[Number(ds[1]) - 1]!.rows);
       if (url.pathname.endsWith("/users/me/limits")) return json({ data: { current: { monthlyUsageUsd: 1.5 }, limits: { maxMonthlyUsageUsd: 5 } } });
@@ -373,6 +375,27 @@ describe("сбор выпуска", () => {
     expect(d.notes).toEqual(["⚠️ TikTok собран не полностью"]);
     expect(x.videos()).toHaveLength(2);
     expect(x.notes()).toHaveLength(1);
+  });
+
+  it("суммы Apify длинной дробью разбираются: ролики и цена на месте (первый настоящий сбор 25.12.2026)", async () => {
+    const x = setup(TOPICS);
+    x.net.sums = '"usage":{"ACTOR_COMPUTE_UNITS":0.00012345678901234567},"usageUsd":{"DATASET_WRITES":0.000050000000000000002},"usageTotalUsd":0.030000000000000002';
+    x.net.tiktok = () => [ttRow("чип тюнинг", "1")];
+    x.net.instagram = () => [igRow("диагностика", "ig1", { videoDuration: 20.533000946044922 })];
+    const { d } = await x.collect();
+    expect(d.sources.map((r) => [r.status, r.error])).toEqual([["ok", null], ["ok", null], ["ok", null]]);
+    expect(d.apifyUsd).toBe(0.06);
+    expect(x.videos()).toHaveLength(2);
+  });
+
+  it("ответ о запуске не разобран — ошибка говорит об этом прямо, а не «HTTP 201»", async () => {
+    const x = setup(TOPICS);
+    x.addAdmin();
+    x.net.sums = '"usageTotalUsd":сломано';
+    const { d } = await x.collect();
+    expect(d.sources[0]!.error).toBe("Apify: не удалось разобрать ответ — запуск мог начаться и списать деньги, проверьте его в Apify");
+    expect(x.runs.filter((r) => r.actor.includes("tiktok"))).toHaveLength(1); // повторно не запускаем
+    expect(x.notes()[0]!.body).not.toMatch(/HTTP 201/);
   });
 
   it("упёрся в предел суммы или время — оплаченные ролики всё равно забираем", async () => {
