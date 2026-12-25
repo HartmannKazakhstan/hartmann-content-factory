@@ -105,7 +105,7 @@ export function noteActions(kind: string, r: NoteRef, need: boolean): NoteAction
     case "login_new_device":
       return [{ label: "Журнал действий", to: "/journal" }];
     case "report_ready":
-      return [{ label: "Открыть Отчёт", to: "/reports" }];
+      return []; // раздел «Отчёты» — тикет 38; в ref уже лежит «вид:начало периода»
     case "ideas_ready":
       return [{ label: "Открыть", to: "/ideas" }];
     case "note_soon":

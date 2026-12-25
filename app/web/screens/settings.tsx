@@ -444,7 +444,7 @@ function Report({ value: r, set, stats }: { value: S["report"]; set: (fn: (v: S[
     <>
     <section className="card">
       <h2>Отчёт аналитики</h2>
-      <div className="desc">Три вида Отчёта, у каждого свой выключатель и время. Пока только сохраняются — выпуски начнутся на этапе «аналитика».</div>
+      <div className="desc">Три вида Отчёта, у каждого свой выключатель и время. Сводка приходит Админам в ленту Уведомлений и в Telegram.</div>
       <div style={{ marginTop: 12 }}>
         <Row title="Дневной" hint="каждое утро, описывает позавчера">
           <TimeInput label="Время дневного" value={r.daily.time} onChange={(time) => set((v) => ({ ...v, daily: { ...v.daily, time } }))} />

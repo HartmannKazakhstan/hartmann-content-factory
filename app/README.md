@@ -128,6 +128,8 @@ src/
   platforms/adapter.ts   адаптер Площадки и FakeAdapter для тестов
   platforms/stats.ts     чтение цифр аналитики по Площадкам (сутки, единицы, «нет данных» = null); services/stats.ts —
                          ночной сбор с 05:00 по Астане в stat_* (тикет 36)
+  domain/report.ts       Отчёты (тикет 37): периоды, сравнение, медиана, сводка, запрос к ИИ; services/reports.ts —
+                         расчёт за любой период (buildReport), выпуск по Настройкам, досчёт, разборы ИИ (post_reviews)
 web/                     React-панель (Vite): тёмный дизайн по prototypes/design/, меню слева / вкладки внизу
 test/                    автотесты (Vitest)
 deploy/server/           скрипты на сервере для обновления (см. ниже)

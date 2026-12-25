@@ -32,6 +32,7 @@ import {
   type ScenarioRequest,
   type Usage,
 } from "../domain/notes.ts";
+import { REVIEW_SYSTEM, parseReview, reviewPrompt, reviewSchema, type Review, type ReviewRequest } from "../domain/report.ts";
 import { modelUnderCap, recordClaude } from "./claude-usage.ts";
 import type { Ctx } from "./context.ts";
 import { getSection } from "./settings.ts";
@@ -155,6 +156,14 @@ export async function writeScenarios(ctx: Ctx, req: ScenarioRequest): Promise<{ 
     if (fix.length === 0) break;
   }
   return { scenarios: best!.scenarios, model: best!.model };
+}
+
+/** Разбор Публикации для Отчёта: 2–3 причины и совет (тикет 37). Модель — строка «Отчёт аналитики». */
+export async function reviewPost(ctx: Ctx, req: ReviewRequest): Promise<{ review: Review; model: string }> {
+  const wanted = getSection(ctx, "models").report;
+  if (ctx.config.aiFake) return { review: { reasons: ["Понятная тема с первых секунд.", "Короткое видео досматривают."], advice: "Повтори ту же тему с другим прибором." }, model: wanted };
+  const { json, model } = await aiJson(ctx, wanted, { task: "report", system: REVIEW_SYSTEM, prompt: reviewPrompt(req), schema: reviewSchema(), name: "post_review", effort: "low" });
+  return { review: parseReview(json), model };
 }
 
 type AiCall = { task: string; system: string; prompt: string; schema: object; name: string; effort: "low" | "medium" | "high"; timeoutMs?: number };

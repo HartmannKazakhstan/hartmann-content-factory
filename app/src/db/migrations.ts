@@ -551,4 +551,34 @@ export const migrations: Migration[] = [
       );
     `,
   },
+  {
+    id: 13,
+    name: "Отчёты аналитики (тикет 37)",
+    sql: `
+      -- Выпуски Отчётов, хранятся бессрочно. data — JSON ReportData; complete = 0 — часть цифр ещё не пришла,
+      -- выпуск пересчитывается после каждого ночного сбора.
+      CREATE TABLE reports (
+        id           INTEGER PRIMARY KEY,
+        kind         TEXT NOT NULL CHECK (kind IN ('daily', 'weekly', 'monthly')),
+        period_from  TEXT NOT NULL,
+        period_to    TEXT NOT NULL,
+        issued_at    TEXT NOT NULL,
+        complete     INTEGER NOT NULL DEFAULT 0,
+        data         TEXT NOT NULL,
+        updated_at   TEXT NOT NULL,
+        UNIQUE (kind, period_from)
+      );
+      -- Разбор ИИ: один на Публикацию, общий для дневного, недельного и месячного Отчётов (второй раз не платим).
+      -- reasons NULL — ещё не получился, error — почему. Без связи с publications: как и снимки, переживает всё.
+      CREATE TABLE post_reviews (
+        publication_id  INTEGER PRIMARY KEY,
+        reasons         TEXT,                 -- JSON: 2–3 причины
+        advice          TEXT,
+        model           TEXT,
+        attempts        INTEGER NOT NULL DEFAULT 0,
+        error           TEXT,
+        updated_at      TEXT NOT NULL
+      );
+    `,
+  },
 ];

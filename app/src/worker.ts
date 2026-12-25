@@ -11,6 +11,7 @@ import { PLATFORMS, type Platform } from "./domain/types.ts";
 import { makeMissingThumbs } from "./services/thumbs.ts";
 import { backupTick } from "./services/backup.ts";
 import { statsTick } from "./services/stats.ts";
+import { reportsTick } from "./services/reports.ts";
 import { deleteOldVideoFiles } from "./services/storage.ts";
 import { cleanupNotes, noteReminders, resetStaleScenarioJobs, runNextScenarioJob } from "./services/notes.ts";
 
@@ -173,6 +174,21 @@ const stats = async () => {
   }
 };
 timers.push(setTimeout(stats, 90_000), setInterval(stats, 60_000));
+
+// Отчёты (тикет 37): выпуск по времени из Настроек и досчёт опоздавших цифр после ночного сбора.
+let reportsBusy = false;
+const reports = async () => {
+  if (reportsBusy) return;
+  reportsBusy = true;
+  try {
+    for (const line of await reportsTick(ctx)) console.log(`отчёты: ${line}`);
+  } catch (e) {
+    console.error("отчёты: сбой", e);
+  } finally {
+    reportsBusy = false;
+  }
+};
+timers.push(setTimeout(reports, 120_000), setInterval(reports, 60_000));
 
 // Хранение (тикет 33): файлы Видео старше срока после Завершено / Отклонено / Отозвано — раз в час.
 const storage = async () => {
