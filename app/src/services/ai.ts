@@ -32,6 +32,7 @@ import {
   type ScenarioRequest,
   type Usage,
 } from "../domain/notes.ts";
+import { HIT_SYSTEM, cleanScenario, hitPrompt, type HitRequest } from "../domain/hits.ts";
 import { REVIEW_SYSTEM, parseReview, reviewPrompt, reviewSchema, type Review, type ReviewRequest } from "../domain/report.ts";
 import { modelUnderCap, recordClaude } from "./claude-usage.ts";
 import type { Ctx } from "./context.ts";
@@ -137,21 +138,36 @@ export async function parseNote(ctx: Ctx, raw: string): Promise<ParsedNote> {
 export async function writeScenarios(ctx: Ctx, req: ScenarioRequest): Promise<{ scenarios: Scenario[]; model: string }> {
   const wanted = getSection(ctx, "models").scenarios;
   if (ctx.config.aiFake) return { scenarios: fakeScenarios(req), model: wanted };
+  return askScenarios(ctx, wanted, { system: SCENARIO_SYSTEM, prompt: (fix) => scenarioPrompt({ ...req, fix }), about: req.note.text, count: 3 });
+}
+
+/** Сценарии по нашему хиту (тикет 47): 5 по залетевшему Видео, 3 по лучшему за неделю. Модель — та же строка «Сценарии». */
+export async function writeHitScenarios(ctx: Ctx, req: HitRequest): Promise<{ scenarios: Scenario[]; model: string }> {
+  const wanted = getSection(ctx, "models").scenarios;
+  if (ctx.config.aiFake) return { scenarios: fakeHitScenarios(req), model: wanted };
+  const r = await askScenarios(ctx, wanted, { system: HIT_SYSTEM, prompt: (fix) => hitPrompt({ ...req, fix }), about: req.title, count: req.count, maxTokens: 24_000 });
+  return { ...r, scenarios: r.scenarios.map(cleanScenario) };
+}
+
+type ScenarioAsk = { system: string; prompt: (fix: string[]) => string; about: string; count: number; maxTokens?: number };
+
+async function askScenarios(ctx: Ctx, wanted: string, o: ScenarioAsk): Promise<{ scenarios: Scenario[]; model: string }> {
   // До 2 повторов, если в кадре то, чего нет в шоуруме; после — отдаём лучший из ответов.
   let best: { scenarios: Scenario[]; model: string; bad: number } | null = null;
   let fix: string[] = [];
   for (let attempt = 0; attempt < 3; attempt++) {
     const { json, model } = await aiJson(ctx, wanted, {
       task: "scenarios",
-      system: SCENARIO_SYSTEM,
-      prompt: scenarioPrompt({ ...req, fix }),
+      system: o.system,
+      prompt: o.prompt(fix),
       schema: scenarioSchema(),
       name: "scenarios",
       effort: "high",
       timeoutMs: 600_000,
+      maxTokens: o.maxTokens,
     });
-    const scenarios = parseScenarios(json);
-    fix = showroomViolations(scenarios, req.note.text);
+    const scenarios = parseScenarios(json, o.count);
+    fix = showroomViolations(scenarios, o.about, o.count);
     if (!best || fix.length < best.bad) best = { scenarios, model, bad: fix.length };
     if (fix.length === 0) break;
   }
@@ -166,7 +182,7 @@ export async function reviewPost(ctx: Ctx, req: ReviewRequest): Promise<{ review
   return { review: parseReview(json), model };
 }
 
-type AiCall = { task: string; system: string; prompt: string; schema: object; name: string; effort: "low" | "medium" | "high"; timeoutMs?: number };
+type AiCall = { task: string; system: string; prompt: string; schema: object; name: string; effort: "low" | "medium" | "high"; timeoutMs?: number; maxTokens?: number };
 
 /** Запрос к выбранной модели; у Claude — с учётом Потолка (model — какая модель ответила на самом деле). */
 async function aiJson(ctx: Ctx, wanted: string, c: AiCall): Promise<{ json: unknown; model: string }> {
@@ -217,7 +233,7 @@ async function claudeJson(ctx: Ctx, model: string, wanted: string, c: AiCall): P
   try {
     const msg = await client.messages.parse({
       model,
-      max_tokens: 16000,
+      max_tokens: c.maxTokens ?? 16_000,
       output_config: { effort: c.effort, format: jsonSchemaOutputFormat(c.schema as any, { transform: false }) },
       system: c.system,
       messages: [{ role: "user", content: c.prompt }],
@@ -275,6 +291,19 @@ function fakeScenarios(req: ScenarioRequest): Scenario[] {
     shots: ["Общий план магазина", "Крупно прибор и ценник", "Финальная плашка с условиями"],
     voiceover: fact,
     durationSec: 20 + i * 10,
+    platforms: ["tiktok", "instagram", "youtube"],
+  }));
+}
+
+/** Заглушка Сценариев по нашему хиту (AI_FAKE=1). */
+function fakeHitScenarios(req: HitRequest): Scenario[] {
+  const n = req.existing.length;
+  return Array.from({ length: req.count }, (_, i) => ({
+    title: `${["Тот же вопрос, другой прибор", "Механик 1990 и механик 2026", "Проверь себя за 5 секунд", "Клиент говорит: само пройдёт", "Один экран, одна ошибка"][i % 5]} · вариант ${n + i + 1}`,
+    hook: "Крупно экран прибора и вопрос: «Угадаешь, что сломалось?»",
+    shots: ["Сотрудник держит сканер у витрины", "Крупно экран с кодом ошибки", "Сотрудник отвечает на вопрос в камеру"],
+    voiceover: "Ответ за пять секунд. Проверь себя.",
+    durationSec: 20 + i * 5,
     platforms: ["tiktok", "instagram", "youtube"],
   }));
 }

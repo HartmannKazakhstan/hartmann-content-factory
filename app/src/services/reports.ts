@@ -11,6 +11,7 @@ import { PLATFORMS, type Platform } from "../domain/types.ts";
 import { dayRange } from "../platforms/stats.ts";
 import { reviewPost } from "./ai.ts";
 import { iso, type Ctx } from "./context.ts";
+import { hitLines, noteHits } from "./hits.ts";
 import { deliver } from "./notifications.ts";
 import { UserError, activePeople } from "./people.ts";
 import { getConnection } from "./platforms.ts";
@@ -272,18 +273,35 @@ function statsDone(ctx: Ctx, today: string): boolean {
 
 const isComplete = (ctx: Ctx, d: ReportData) => (d.pending || reviewsDue(ctx, d).length ? 0 : 1);
 
+function together<R>(ctx: Ctx, fn: () => R): R {
+  ctx.db.exec("BEGIN IMMEDIATE");
+  try {
+    const r = fn();
+    ctx.db.exec("COMMIT");
+    return r;
+  } catch (e) {
+    ctx.db.exec("ROLLBACK");
+    throw e;
+  }
+}
+
 async function issue(ctx: Ctx, kind: ReportKind, period: Period): Promise<string | null> {
   const d = buildReport(ctx, kind, period);
   // Ни одной Площадки с цифрами (сбор выключен, ничего не подключено) — выпускать нечего.
   if (!d.rows.some((r) => r.followers !== null || r.views.v !== null)) return null;
   await writeReviews(ctx, d);
   const now = iso(ctx.now());
-  const ins = ctx.db
-    .prepare("INSERT OR IGNORE INTO reports (kind, period_from, period_to, issued_at, complete, data, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
-    .run(kind, d.from, d.to, now, isComplete(ctx, d), JSON.stringify(d), now);
-  if (!ins.changes) return null;
+  // Выпуск и Сценарии по нашим хитам (тикет 47) — вместе: выпуск второй раз не выйдет, и хит бы потерялся.
+  const fresh = together(ctx, () => {
+    const ins = ctx.db
+      .prepare("INSERT OR IGNORE INTO reports (kind, period_from, period_to, issued_at, complete, data, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
+      .run(kind, d.from, d.to, now, isComplete(ctx, d), JSON.stringify(d), now);
+    if (ins.changes) noteHits(ctx, d);
+    return !!ins.changes;
+  });
+  if (!fresh) return null;
   const title = reportTitle(d);
-  const body = reportSummary(d, reviewsFor(ctx, d.focus.ids));
+  const body = reportSummary(d, reviewsFor(ctx, d.focus.ids), hitLines(ctx, d));
   const button = { text: "Открыть в панели", url: `${ctx.config.publicUrl}${reportPath(kind, d.from)}` };
   await deliver(ctx, activePeople(ctx).filter((p) => p.role === "admin"), { kind: "report_ready", title, body, ref: `${kind}:${d.from}` },
     (who) => ctx.telegram.sendMessage(who.telegram_id!, `📊 ${title}\n\n${body}`, { button }));
@@ -300,7 +318,10 @@ async function recount(ctx: Ctx): Promise<string[]> {
     const d = buildReport(ctx, r.kind, { from: r.period_from, to: r.period_to }, { issuedOn: was.issuedOn, factor: was.factor });
     await writeReviews(ctx, d);
     const complete = isComplete(ctx, d);
-    ctx.db.prepare("UPDATE reports SET data = ?, complete = ?, updated_at = ? WHERE id = ?").run(JSON.stringify(d), complete, iso(ctx.now()), r.id);
+    together(ctx, () => {
+      ctx.db.prepare("UPDATE reports SET data = ?, complete = ?, updated_at = ? WHERE id = ?").run(JSON.stringify(d), complete, iso(ctx.now()), r.id);
+      noteHits(ctx, d);
+    });
     out.push(`пересчитан ${reportTitle(d)}${complete ? "" : ", ещё неполный"}`);
   }
   return out;

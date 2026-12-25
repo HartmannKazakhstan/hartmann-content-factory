@@ -14,6 +14,7 @@ import { statsTick } from "./services/stats.ts";
 import { reportsTick } from "./services/reports.ts";
 import { deleteOldVideoFiles } from "./services/storage.ts";
 import { cleanupNotes, noteReminders, resetStaleScenarioJobs, runNextScenarioJob } from "./services/notes.ts";
+import { resetStaleHitJobs, runNextHitJob } from "./services/hit-scenarios.ts";
 
 const config = loadConfig();
 const db = openDb(config.databasePath);
@@ -54,14 +55,15 @@ const texts = async () => {
 timers.push(setInterval(texts, 3000));
 
 // Заметки (тикет 46): очередь Сценариев, напоминания «Пора снимать» и в день события, хранение год.
-const staleScen = resetStaleScenarioJobs(ctx);
+const staleScen = resetStaleScenarioJobs(ctx) + resetStaleHitJobs(ctx);
 if (staleScen) console.log(`сценарии: возвращено в очередь после перезапуска — ${staleScen}`);
 let scenBusy = false;
 const scenarios = async () => {
   if (scenBusy) return;
   scenBusy = true;
   try {
-    while (await runNextScenarioJob(ctx)) {
+    // Заметки первыми: их ждёт человек. Наши хиты (тикет 47) — из Отчёта, следом.
+    while ((await runNextScenarioJob(ctx)) || (await runNextHitJob(ctx))) {
       /* следующая задача */
     }
   } catch (e) {

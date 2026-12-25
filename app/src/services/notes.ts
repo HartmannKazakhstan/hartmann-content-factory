@@ -65,10 +65,11 @@ export type NoteRow = {
   updated_at: string;
 };
 
-type ScenarioRow = {
+export type ScenarioRow = {
   id: number;
   source: string;
   note_id: number | null;
+  hit_id: number | null;
   title: string;
   hook: string;
   shots: string;
@@ -286,13 +287,28 @@ export async function runNextScenarioJob(ctx: Ctx): Promise<boolean> {
   return true;
 }
 
+/** «Не подходит»: последние 20 из всех источников — ИИ не повторяет их подачу. */
+export const rejectedIdeas = (ctx: Ctx) =>
+  ctx.db.prepare("SELECT title, hook FROM scenarios WHERE status = 'rejected' ORDER BY updated_at DESC LIMIT 20").all() as { title: string; hook: string }[];
+
+/** Записать Сценарии к Заметке или Нашему хиту (тикет 47). */
+export function putScenarios(ctx: Ctx, to: { noteId: number } | { hitId: number }, list: Scenario[], model: string): void {
+  const now = iso(ctx.now());
+  const [source, noteId, hitId] = "noteId" in to ? ["note", to.noteId, null] : ["hit", null, to.hitId];
+  const put = ctx.db.prepare(
+    `INSERT INTO scenarios (source, note_id, hit_id, title, hook, shots, voiceover, duration_sec, platforms, model, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  );
+  for (const s of list) put.run(source, noteId, hitId, s.title, s.hook, JSON.stringify(s.shots), s.voiceover, s.durationSec, JSON.stringify(s.platforms), model, now, now);
+}
+
 async function runScenarioJob(ctx: Ctx, job: JobRow): Promise<void> {
   const n = getNote(ctx, job.note_id);
   if (!n) return; // Заметку удалили
   ctx.secrets.reload();
   const keep = (r: ScenarioRow) => !(job.replace_new && r.status === "new");
   const mine = (ctx.db.prepare("SELECT * FROM scenarios WHERE note_id = ? ORDER BY id").all(n.id) as ScenarioRow[]).filter(keep);
-  const rejected = ctx.db.prepare("SELECT title, hook FROM scenarios WHERE status = 'rejected' ORDER BY updated_at DESC LIMIT 20").all() as { title: string; hook: string }[];
+  const rejected = rejectedIdeas(ctx);
   const first = !ctx.db.prepare("SELECT 1 FROM scenarios WHERE note_id = ? LIMIT 1").get(n.id);
   const { scenarios, model } = await writeScenarios(ctx, {
     note: { text: n.text, day: n.event_date, language: n.language },
@@ -301,15 +317,10 @@ async function runScenarioJob(ctx: Ctx, job: JobRow): Promise<void> {
     rejected,
   });
   if (!getNote(ctx, n.id)) return;
-  const now = iso(ctx.now());
   ctx.db.exec("BEGIN");
   try {
     if (job.replace_new) ctx.db.prepare("DELETE FROM scenarios WHERE note_id = ? AND status = 'new'").run(n.id);
-    const put = ctx.db.prepare(
-      `INSERT INTO scenarios (source, note_id, title, hook, shots, voiceover, duration_sec, platforms, model, created_at, updated_at)
-       VALUES ('note', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    );
-    for (const s of scenarios) put.run(n.id, s.title, s.hook, JSON.stringify(s.shots), s.voiceover, s.durationSec, JSON.stringify(s.platforms), model, now, now);
+    putScenarios(ctx, { noteId: n.id }, scenarios, model);
     ctx.db.exec("COMMIT");
   } catch (e) {
     ctx.db.exec("ROLLBACK");
@@ -504,6 +515,19 @@ export function listNotes(ctx: Ctx, viewer: PersonRow, tab: "ahead" | "archive")
   return { items, ahead, me: { id: viewer.id, role: viewer.role } };
 }
 
+/** Сценарий для панели: одинаковый у Заметок и Наших хитов. */
+export function scenarioItem(s: ScenarioRow) {
+  const sc: Scenario = { title: s.title, hook: s.hook, shots: JSON.parse(s.shots), voiceover: s.voiceover, durationSec: s.duration_sec, platforms: JSON.parse(s.platforms) as Platform[] };
+  return {
+    id: s.id,
+    ...sc,
+    platformNames: PLATFORMS.filter((p) => sc.platforms.includes(p)).map((p) => PLATFORM_NAMES[p]),
+    status: s.status,
+    model: s.model,
+    copy: scenarioText(sc),
+  };
+}
+
 export function noteView(ctx: Ctx, viewer: PersonRow, id: number) {
   const n = noteOr404(ctx, id);
   const who = names(ctx);
@@ -522,17 +546,7 @@ export function noteView(ctx: Ctx, viewer: PersonRow, id: number) {
     createdAt: n.created_at,
     lastError: job?.done_at && job.error ? job.error : null,
     model: getSection(ctx, "models").scenarios,
-    scenarioList: scen.map((s) => {
-      const sc: Scenario = { title: s.title, hook: s.hook, shots: JSON.parse(s.shots), voiceover: s.voiceover, durationSec: s.duration_sec, platforms: JSON.parse(s.platforms) as Platform[] };
-      return {
-        id: s.id,
-        ...sc,
-        platformNames: PLATFORMS.filter((p) => sc.platforms.includes(p)).map((p) => PLATFORM_NAMES[p]),
-        status: s.status,
-        model: s.model,
-        copy: scenarioText(sc),
-      };
-    }),
+    scenarioList: scen.map(scenarioItem),
     videoList: vids.map((v) => ({
       id: v.id,
       title: v.title,
