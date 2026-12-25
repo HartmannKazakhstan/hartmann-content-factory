@@ -2,7 +2,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import { beforeEach, describe, expect, it } from "vitest";
-import { digestCost, digestNotes, pickQueries, selectVideos, viewsPerDay, youtubeQueries, type FoundVideo, type SourceReport } from "../src/domain/digest.ts";
+import { BROAD_TAGS, aboutAuto, digestCost, digestNotes, pickQueries, selectVideos, viewsPerDay, youtubeQueries, type FoundVideo, type SourceReport } from "../src/domain/digest.ts";
 import { SCRAPERS, defaultSettings, type IdeasSettings, type Topic } from "../src/domain/settings.ts";
 import { SCRAPER_FORMATS, isoSeconds } from "../src/platforms/scrapers.ts";
 import { removeLeftovers, safeUrl, vttText } from "../src/services/digest-text.ts";
@@ -11,34 +11,57 @@ import { ADMIN_TG, Browser, installAdmin, makeApp, makeCtx, type T } from "./hel
 
 const NOW = new Date("2026-12-21T09:00:00Z"); // часы makeCtx
 const ago = (days: number) => new Date(NOW.getTime() - days * 86_400_000).toISOString();
-const topic = (id: string, ru: string, tags: string[] = [], kz = "", en = ""): Topic => ({ id, name: `Тема ${id}`, ru, kz, en, tags, enabled: true });
+const topic = (id: string, ru: string, tags: string[] = [], kz = "", en = ""): Topic => ({ id, name: `Тема ${id}`, phrases: [], ru, kz, en, tags, enabled: true });
 
 // ---------- правила
 
+const topicsTags = () => defaultSettings().ideas.topics.flatMap((t) => t.tags);
+
 describe("запросы на выпуск", () => {
   const topics = defaultSettings().ideas.topics;
-  it("поровну от каждой Темы, слова и хештеги вперемежку; за несколько выпусков — весь список", () => {
-    const ig = pickQueries(topics, 10, 0);
-    expect(ig).toHaveLength(10);
-    for (const t of topics) expect(ig.filter((q) => q.topicId === t.id).map((q) => q.tag)).toEqual([false, true]);
-    expect(pickQueries(topics, 20, 0)).toHaveLength(20);
-    expect(pickQueries(topics, 90, 5)).toHaveLength(30);
-    const asked = new Set([0, 1, 2].flatMap((turn) => pickQueries(topics, 10, turn).map((q) => q.text)));
-    expect(asked.size).toBe(30);
+  const on = topics.filter((t) => t.enabled);
+  const texts = (limit: number, turn: number) => pickQueries(topics, limit, turn).map((q) => q.text);
+
+  it("8 направлений пользователя: в каждом выпуске есть каждое, фразы первыми, весь список — по очереди без пропусков", () => {
+    expect(on).toHaveLength(8);
+    for (const limit of [20, 10]) {
+      for (let turn = 0; turn < 40; turn++) {
+        const got = pickQueries(topics, limit, turn);
+        expect(got).toHaveLength(limit);
+        expect(new Set(got.map((q) => q.text)).size).toBe(limit);
+        expect(new Set(got.map((q) => q.topicId)).size).toBe(8);
+      }
+    }
+    const all = pickQueries(topics, 200, 5);
+    expect(all).toHaveLength(78);
+    expect(new Set([0, 1, 2, 3, 4].flatMap((t) => texts(20, t))).size).toBeGreaterThan(70);
+    expect(new Set([0, 1, 2, 3, 4].flatMap((t) => texts(20, t)).concat(texts(20, 5))).size).toBe(78);
+    expect(new Set(Array.from({ length: 10 }, (_, t) => texts(10, t)).flat()).size).toBe(78);
+    const phrases = on.flatMap((t) => t.phrases);
+    expect(phrases).toHaveLength(6);
+    expect([...texts(20, 0), ...texts(20, 1)]).toEqual(expect.arrayContaining(phrases));
+    expect([0, 1, 2].flatMap((t) => texts(10, t))).toEqual(expect.arrayContaining(phrases));
+  });
+
+  it("порядок в Теме: фразы, затем слова и хештеги вперемежку", () => {
+    const t = { ...topic("a", "ру", ["#1", "#2"], "кз"), phrases: ["фраза 1", "фраза 2"] };
+    expect(pickQueries([t], 30, 0).map((q) => q.text)).toEqual(["фраза 1", "фраза 2", "ру", "#1", "кз", "#2"]);
+    expect(pickQueries([t], 4, 1).map((q) => q.text)).toEqual(["кз", "#2", "фраза 1", "фраза 2"]);
   });
 
   it("выключенная Тема и повтор слова не спрашиваются; хештеги можно отключить; лимит меньше числа Тем не ломает", () => {
     const list = [topic("a", "слово", ["#тег"]), topic("b", "Слово", ["#тег2"]), { ...topic("c", "выкл"), enabled: false }];
     expect(pickQueries(list, 30, 0).map((q) => q.text)).toEqual(["слово", "#тег2", "#тег"]);
     expect(pickQueries(list, 30, 0, false).map((q) => q.text)).toEqual(["слово"]);
-    expect(new Set([0, 1, 2, 3, 4].flatMap((t) => pickQueries(topics, 1, t).map((q) => q.topicId))).size).toBe(5);
+    expect(new Set([0, 1, 2, 3, 4, 5, 6, 7].flatMap((t) => pickQueries(topics, 1, t).map((q) => q.topicId))).size).toBe(8);
     expect(pickQueries([], 10, 0)).toEqual([]);
   });
 
-  it("YouTube — по словам, до 15 поисков; Тема без слов — по хештегам", () => {
-    expect(youtubeQueries(topics)).toHaveLength(15);
-    expect(youtubeQueries(topics).some((q) => q.tag)).toBe(false);
-    expect(youtubeQueries([topic("a", "", ["#тег"])]).map((q) => q.text)).toEqual(["#тег"]);
+  it("YouTube — фразы и слова, до 15 поисков, тоже по очереди; Тема без них — по хештегам", () => {
+    expect(youtubeQueries(topics, 0)).toHaveLength(15);
+    expect(youtubeQueries(topics, 1)).not.toEqual(youtubeQueries(topics, 0));
+    expect(youtubeQueries([topic("a", "слово", ["#тег"])], 0).map((q) => q.text)).toEqual(["слово"]);
+    expect(youtubeQueries([topic("a", "", ["#тег"])], 0).map((q) => q.text)).toEqual(["#тег"]);
   });
 });
 
@@ -62,6 +85,23 @@ describe("отбор", () => {
     expect(ids([video("6 дней", { views: 120_000, publishedAt: ago(6) }), video("1 день", { views: 40_000, publishedAt: ago(1) })])).toEqual(["1 день", "6 дней"]);
     expect(viewsPerDay(12_000, ago(0.1), NOW)).toBe(12_000);
     expect(viewsPerDay(90_000, ago(3), NOW)).toBe(30_000);
+  });
+
+  it("общий хештег: ролик проходит, только если видно, что он про авто или сервис; остальные запросы не проверяются", () => {
+    const by = (text: string, caption: string, hashtags: string[] = []) => aboutAuto({ query: { text, tag: text.startsWith("#"), topicId: "a" }, caption, hashtags });
+    for (const c of ["Клиент приехал в автосервис", "авторемонт в Алматы", "POV: your mechanic calls", "my car is dead", "в нашем СТО опять", "көлік жөндеу", "сканер Autel врёт", "диагностика ЭБУ"]) expect(by("#pov", c), c).toBe(true);
+    for (const c of ["#pov танцы в офисе", "автор песни", "автограф звезды", "сто раз повторял", "carpet cleaning", "scary story", "Алматы, горы"]) expect(by("#pov", c), c).toBe(false);
+    expect(by("#алматы", "вечер", ["#стоалматы"])).toBe(true);
+    expect(by("#алматы", "вечер", ["#сто"])).toBe(true);
+    expect(by("#stage1", "без слов")).toBe(true);
+    expect(by("types of mechanics", "без слов")).toBe(true);
+    const own = new Set(topicsTags());
+    for (const t of ["#pov", "#скетч", "#клиенты", "#алматы", "#казахстан"]) expect(own.has(t) && BROAD_TAGS.has(t), t).toBe(true);
+    // Сам общий хештег в подписи пропуском не служит.
+    for (const t of BROAD_TAGS) expect(by(t, t, [t]), t).toBe(false);
+    const v = video("чужой", { query: { text: "#pov", tag: true, topicId: "a" } });
+    expect(ids([v])).toEqual([]);
+    expect(ids([v], new Set(), { autoOnly: false })).toEqual(["чужой"]);
   });
 
   it("топ-3 на Тему, всего до 10, лучший ролик каждой Темы проходит", () => {

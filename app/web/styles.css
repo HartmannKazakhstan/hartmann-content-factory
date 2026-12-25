@@ -157,7 +157,8 @@ textarea:focus, select:focus { outline: none; border-color: #9fbf2a; box-shadow:
 .topic-new input { flex: 1 1 240px; }
 .topics { display: flex; flex-direction: column; gap: 8px; }
 .topics .th, .topics .tr { display: grid; grid-template-columns: minmax(0, 1.1fr) repeat(3, minmax(0, 1fr)); gap: 8px; }
-.topics .tr > .tags { grid-column: 2 / -1; }
+.topics .tr > .wide { grid-column: 2 / -1; }
+.topics textarea { min-height: 0; padding: 8px 12px; field-sizing: content; }
 .topics .tr { padding-bottom: 8px; }
 .topics .th span { font-size: 10.5px; letter-spacing: 1.2px; text-transform: uppercase; color: var(--dim2); }
 .topics .tr.off { opacity: .45; }
@@ -250,7 +251,7 @@ details.more summary:hover { color: #fff; }
   .plist { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .topics .th { display: none; }
   .topics .tr { grid-template-columns: repeat(3, minmax(0, 1fr)); padding-bottom: 10px; border-bottom: 1px solid #1f1f1f; }
-  .topics .tr > input:first-child, .topics .tr > .tags { grid-column: 1 / -1; }
+  .topics .tr > input:first-child, .topics .tr > .wide { grid-column: 1 / -1; }
   .row .v { flex: 1 1 100%; }
 }
 

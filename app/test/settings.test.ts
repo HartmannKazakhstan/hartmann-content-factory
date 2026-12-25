@@ -49,23 +49,36 @@ describe("правила настроек", () => {
     expect(() => normalizeSection("platforms", p)).toThrow(/TikTok, способ/);
   });
 
-  it("Темы: слова и хештеги вместе — не больше лимита из Настроек, до 3 хештегов, без повторов названий", () => {
+  it("Темы по умолчанию: 8 направлений пользователя включены, прежние 5 выключены, но целы", () => {
+    const { topics } = defaultSettings().ideas;
+    expect(topics.filter((t) => t.enabled).map((t) => t.tags.length)).toEqual([11, 9, 9, 7, 9, 12, 9, 6]);
+    expect(topics.filter((t) => t.enabled).flatMap((t) => t.phrases).sort()).toEqual(
+      ["if tools could talk", "mechanic POV", "mechanic comedy skit", "mechanic vs customer", "old school vs modern mechanic", "types of mechanics"]);
+    expect(topics.filter((t) => !t.enabled).map((t) => t.kz)).toEqual(["көлікке чип тюнинг", "көлік диагностикасы", "автосервис жабдықтары", "ЭБУ жөндеу", "автосервис бизнесі"]);
+  });
+
+  it("Темы: фразы, слова и хештеги вместе — не больше лимита из Настроек, без повторов названий", () => {
     const ideas = clone(defaultSettings().ideas);
-    expect(ideas.topics).toHaveLength(5);
-    expect(searchQueries(ideas.topics)).toBe(30); // 5 Тем × (RU, KZ, EN + 3 хештега)
+    expect(searchQueries(ideas.topics)).toBe(78); // выключенные Темы в счёт не идут
     expect(normalizeSection("ideas", ideas)).toEqual(ideas);
-    ideas.topics.push({ id: "x", name: "новая", ru: "новая", kz: "", en: "", tags: [], enabled: true });
-    expect(() => normalizeSection("ideas", ideas)).toThrow(/не больше 30 слов и хештегов/);
-    ideas.maxQueries = 31; // лимит — настройка
-    expect(normalizeSection("ideas", ideas).topics).toHaveLength(6);
-    ideas.maxQueries = 30;
-    ideas.topics.at(-1)!.enabled = false; // выключенная Тема в счёт не идёт
-    expect(normalizeSection("ideas", ideas).topics).toHaveLength(6);
-    ideas.topics.at(-1)!.tags = "один, #два три четыре" as unknown as string[];
-    expect(() => normalizeSection("ideas", ideas)).toThrow(/не больше 3 хештегов/);
-    ideas.topics.at(-1)!.tags = "один, #два" as unknown as string[];
-    expect(normalizeSection("ideas", ideas).topics.at(-1)!.tags).toEqual(["#один", "#два"]);
-    ideas.topics.at(-1)!.name = "чип-тюнинг";
+    ideas.maxQueries = 78;
+    ideas.topics.push({ id: "x", name: "новая", phrases: [], ru: "новая", kz: "", en: "", tags: [], enabled: true });
+    expect(() => normalizeSection("ideas", ideas)).toThrow(/не больше 78 фраз, слов и хештегов/);
+    ideas.maxQueries = 79; // лимит — настройка
+    expect(normalizeSection("ideas", ideas).topics).toHaveLength(14);
+    ideas.maxQueries = 78;
+    const last = ideas.topics.at(-1)!;
+    last.enabled = false;
+    last.tags = Array.from({ length: 16 }, (_, i) => `#т${i}`);
+    expect(() => normalizeSection("ideas", ideas)).toThrow(/не больше 15 хештегов/);
+    last.tags = "один, #два" as unknown as string[];
+    last.phrases = "Mechanic POV, types of mechanics,, mechanic pov" as unknown as string[];
+    expect(normalizeSection("ideas", ideas).topics.at(-1)).toMatchObject({ tags: ["#один", "#два"], phrases: ["Mechanic POV", "types of mechanics"] });
+    expect(searchQueries([{ ...last, enabled: true }])).toBe(6); // черновик: строки до сохранения (RU + 3 фразы + 2 хештега)
+    last.phrases = Array.from({ length: 11 }, (_, i) => `ф${i}`);
+    expect(() => normalizeSection("ideas", ideas)).toThrow(/не больше 10/);
+    last.phrases = [];
+    last.name = "чип-тюнинг";
     expect(() => normalizeSection("ideas", ideas)).toThrow(/повторяется/);
   });
 
@@ -91,6 +104,7 @@ describe("правила настроек", () => {
     expect(s.topics[0]).toMatchObject({ kz: "моё слово", en: "chip tuning", tags: ["#чиптюнинг", "#chiptuning", "#stage1"] });
     expect(s.topics[1]).toMatchObject({ name: "своя Тема", kz: "", en: "", tags: [] }); // переименованной Теме чужого не подставляем
     expect(normalizeSection("ideas", s)).toEqual(s);
+    expect(s.topics.map((t) => t.name)).toEqual(["чип-тюнинг", "своя Тема", "ещё одна"]); // сохранённые Темы молча не меняем
     // После сохранения в новом виде пустые хештеги остаются пустыми.
     s.topics[0]!.tags = [];
     expect(mergeDefaults("ideas", clone(s)).topics[0]!.tags).toEqual([]);

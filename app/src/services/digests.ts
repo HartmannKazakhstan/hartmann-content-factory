@@ -105,7 +105,7 @@ async function collect(ctx: Ctx, id: number): Promise<string> {
     }
     const queries = pickQueries(s.topics, source === "tiktok" ? s.queriesTiktok : s.queriesInstagram, turn, source === "tiktok" || s.instagramTags);
     if (!queries.length) {
-      sources.push({ source, status: "failed", queries: 0, received: 0, hits: 0, usd: null, error: "нечего искать: нет слов во включённых Темах" });
+      sources.push({ source, status: "failed", queries: 0, received: 0, hits: 0, usd: null, error: "нечего искать: нет фраз, слов и хештегов во включённых Темах" });
       continue;
     }
     const r = await scrape(deps, source, queries, s);
@@ -114,8 +114,10 @@ async function collect(ctx: Ctx, id: number): Promise<string> {
     sources.push(report(source, queries, r, s, now));
   }
   if (s.youtubeFallback && sources.some(missed)) {
-    const queries = youtubeQueries(s.topics);
-    const english = new Set(s.topics.map((t) => t.en).filter(Boolean));
+    const queries = youtubeQueries(s.topics, turn);
+    // Английские слова, а также фразы и хештеги без кириллицы — без региона.
+    const local = new Set(s.topics.flatMap((t) => [t.ru, t.kz]).filter(Boolean));
+    const english = new Set(queries.map((q) => q.text).filter((x) => !local.has(x) && !/\p{Script=Cyrillic}/u.test(x)));
     const r = await searchYoutube(deps, queries, s, english);
     found.push(...r.videos);
     sources.push(report("youtube", queries, r, s, now));

@@ -37,21 +37,23 @@ export const videoKey = (v: Pick<FoundVideo, "source" | "externalId">) => `${v.s
 
 const DAY = 86_400_000;
 const same = (s: string) => s.trim().toLowerCase();
+const phrasesOf = (t: Topic): Query[] => (t.phrases ?? []).map((text) => ({ text, tag: false, topicId: t.id }));
 const wordsOf = (t: Topic): Query[] => [t.ru, t.kz, t.en].filter(Boolean).map((text) => ({ text, tag: false, topicId: t.id }));
 const tagsOf = (t: Topic): Query[] => t.tags.map((text) => ({ text, tag: true, topicId: t.id }));
 
 /**
- * Запросы Площадки на выпуск — поровну от каждой Темы, слова и хештеги вперемежку (RU, #1, KZ, #2, EN, #3).
- * Всё не влезает в limit — следующий выпуск (turn) продолжает по кругу, так что за несколько выпусков ищем по всему списку.
+ * Запросы Площадки на выпуск — поровну от каждой Темы: сначала фразы, потом слова и хештеги вперемежку (RU, #1, KZ, #2, EN, #3).
+ * Всё не влезает в limit — следующий выпуск (turn) продолжает с того места, где остановился прошлый: у каждой Темы свой круг.
+ * Пока limit не меньше числа Тем, каждая Тема есть в каждом выпуске.
  */
 export function pickQueries(topics: Topic[], limit: number, turn: number, withTags = true): Query[] {
   const seen = new Set<string>();
-  let rings = topics
+  const rings = topics
     .filter((t) => t.enabled)
     .map((t) => {
       const words = wordsOf(t);
       const tags = withTags ? tagsOf(t) : [];
-      const ring: Query[] = [];
+      const ring = phrasesOf(t);
       for (let i = 0; i < Math.max(words.length, tags.length); i++) ring.push(...[words[i], tags[i]].filter((q) => q !== undefined));
       // Одно слово в двух Темах ищем один раз.
       return ring.filter((q) => !seen.has(same(q.text)) && seen.add(same(q.text)));
@@ -59,33 +61,67 @@ export function pickQueries(topics: Topic[], limit: number, turn: number, withTa
     .filter((r) => r.length);
   if (!rings.length || limit < 1) return [];
   const total = rings.reduce((n, r) => n + r.length, 0);
-  if (total > limit) {
-    const step = Math.max(1, Math.floor(limit / rings.length));
-    rings = rotate(rings.map((r) => rotate(r, turn * step)), turn * limit);
-  }
-  const out: Query[] = [];
-  for (let i = 0; out.length < Math.min(limit, total); i++) {
-    for (const r of rings) if (r[i] && out.length < limit) out.push(r[i]!);
+  const size = Math.min(limit, total);
+  // Проигрываем раздачу с первого выпуска: какие запросы достались прошлым, нигде хранить не нужно.
+  const asked = rings.map(() => 0);
+  let out: Query[] = [];
+  for (let t = total > limit ? 0 : turn, at = 0; t <= turn; t++) {
+    out = [];
+    const now = rings.map(() => 0);
+    for (; out.length < size; at = (at + 1) % rings.length) {
+      const ring = rings[at]!;
+      if (now[at]! >= ring.length) continue; // Тема уже спрошена целиком
+      out.push(ring[asked[at]! % ring.length]!);
+      asked[at]!++;
+      now[at]!++;
+    }
   }
   return out;
 }
-const rotate = <X>(a: X[], n: number): X[] => [...a.slice(n % a.length), ...a.slice(0, n % a.length)];
 
-/** Запасной YouTube: только слова (до 15 поисков, тикет 19); у Темы без слов — её хештеги. */
-export function youtubeQueries(topics: Topic[], limit = 15): Query[] {
-  return pickQueries(topics.map((t) => (wordsOf(t).length ? { ...t, tags: [] } : t)), limit, 0);
+/** Запасной YouTube: фразы и слова (до 15 поисков, тикет 19); у Темы без них — её хештеги. */
+export function youtubeQueries(topics: Topic[], turn: number, limit = 15): Query[] {
+  return pickQueries(topics.map((t) => (phrasesOf(t).length + wordsOf(t).length ? { ...t, tags: [] } : t)), limit, turn);
 }
 
-type Rules = Pick<IdeasSettings, "freshDays" | "minViews" | "maxDurationSec" | "perTopic" | "maxPerDigest">;
+// ---------- общие хештеги
+
+/** Хештеги, под которыми больше чужого, чем про автосервис. */
+export const BROAD_TAGS: ReadonlySet<string> = new Set(
+  ("#клиенты #customerstories #customerproblems #customerhumor #скетч #пародия #офисныйюмор #pov #comedysketch #expectationvsreality " +
+    "#workplacehumor #typesofpeople #producthumor #казахскийюмор #алматы #казахстан #shoplife #юмор #приколы #humor #funny #skit").split(" "),
+);
+/** Слова про авто и сервис на трёх языках. «автор», «автомат», «автограф», «carpet» сюда не попадают. */
+const AUTO_WORDS = new RegExp(
+  [
+    "авто(?!р(?!ем)|мат|ном|порт|граф|биог)", "механик", "машин", "тачк", "двигател", "мотор", "гараж", "шиномонтаж", "диагностик", "сканер", "чип-?тюнинг", "запчаст",
+    "көлі[кг]", "(?<!\\p{L})(?:эбу|obd2?|ecu|elm327|x431|autel|jaltest|thinkcar|texa|launch x431)(?!\\p{L})",
+    "mechanic", "garage", "vehicle", "automotive", "workshop", "repair ?shop", "scan ?tool", "(?<!\\p{L})(?:cars?|trucks?|engines?|tools?|auto)(?!\\p{L})",
+    "(?:car|truck|auto) ?(?:repair|diagnos|meme|humor|service|shop|tok)",
+  ].join("|"),
+  "iu",
+);
+/** «СТО» — только заглавными или хештегом: «сто раз» — не про сервис. */
+const STO = /(?<!\p{L})СТО(?!\p{L})|#[сС][тТ][оО](?:алматы|астана|шымкент|казахстан|кз)?(?!\p{L})/u;
+
+/** Ролик по общему хештегу — про авто, если это видно из подписи или других хештегов. По остальным запросам не проверяем. */
+export function aboutAuto(v: Pick<FoundVideo, "query" | "caption" | "hashtags">): boolean {
+  if (!v.query.tag || !BROAD_TAGS.has(same(v.query.text))) return true;
+  const text = `${v.caption} ${v.hashtags.join(" ")}`;
+  return AUTO_WORDS.test(text) || STO.test(text);
+}
+
+type Rules = Pick<IdeasSettings, "freshDays" | "minViews" | "maxDurationSec" | "perTopic" | "maxPerDigest" | "autoOnly">;
 
 /** Просмотры в сутки: просмотры ÷ возраст. Ролику меньше суток возраст считаем за сутки — иначе первые часы завышают. */
 export function viewsPerDay(views: number, publishedAt: string, now: Date): number {
   return Math.round(views / Math.max(1, (now.getTime() - Date.parse(publishedAt)) / DAY));
 }
 
-/** «Выстрелил»: видео (не фото), вышло не раньше freshDays, от minViews просмотров, не длиннее maxDurationSec. */
+/** «Выстрелил»: видео (не фото), вышло не раньше freshDays, от minViews просмотров, не длиннее maxDurationSec; по общему хештегу — про авто. */
 export function isHit(v: FoundVideo, s: Rules, now: Date): boolean {
   if (v.views === null || !v.publishedAt || !v.durationSec) return false;
+  if (s.autoOnly && !aboutAuto(v)) return false;
   const age = now.getTime() - Date.parse(v.publishedAt);
   return age >= -3600_000 && age <= s.freshDays * DAY && v.views >= s.minViews && v.durationSec <= s.maxDurationSec;
 }

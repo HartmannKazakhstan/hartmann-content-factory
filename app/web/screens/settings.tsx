@@ -572,7 +572,7 @@ function Ideas({ value: s, set, dirty }: { value: IdeasSettings; set: (fn: (v: I
             </span>
           ))}
           {!adding && s.topics.length < LIMITS.topics && (
-            <button type="button" className="chip add" onClick={() => setAdding({ id: "", name: "", ru: "", kz: "", en: "", tags: [], enabled: true })}>+ Тема</button>
+            <button type="button" className="chip add" onClick={() => setAdding({ id: "", name: "", phrases: [], ru: "", kz: "", en: "", tags: [], enabled: true })}>+ Тема</button>
           )}
         </div>
       </Field>
@@ -584,18 +584,20 @@ function Ideas({ value: s, set, dirty }: { value: IdeasSettings; set: (fn: (v: I
           <button type="button" className="btn" onClick={() => setAdding(null)}>Отмена</button>
         </div>
       )}
-      <Field label="Слова поиска и хештеги" hint={`${queries} из ${s.maxQueries} во включённых Темах · каждое слово и хештег — отдельный запрос`}>
+      <Field label="Фразы, слова поиска и хештеги" hint={`${queries} из ${s.maxQueries} во включённых Темах · за выпуск спрашиваем часть, остальное — по очереди в следующих`}>
         <div className="topics">
           <div className="th"><span>Тема</span><span>RU</span><span>KZ</span><span>EN</span></div>
           {s.topics.map((t) => (
             <div className={`tr ${t.enabled ? "" : "off"}`} key={t.id}>
-              <input type="text" aria-label="Название" value={t.name} maxLength={LIMITS.topicName} onChange={(e) => upTopic(t.id, { name: e.target.value })} />
+              <input type="text" aria-label="Название" title={t.name} value={t.name} maxLength={LIMITS.topicName} onChange={(e) => upTopic(t.id, { name: e.target.value })} />
               {(["ru", "kz", "en"] as const).map((l) => (
                 <input key={l} type="text" aria-label={`${t.name} ${l.toUpperCase()}`} placeholder={l.toUpperCase()} value={t[l]} maxLength={LIMITS.word}
                   onChange={(e) => upTopic(t.id, { [l]: e.target.value })} />
               ))}
               {/* Пока человек печатает — просто строка; к виду «#тег» приводит сервер при сохранении. */}
-              <input type="text" className="tags" aria-label={`${t.name} хештеги`} placeholder={`#хештеги, до ${LIMITS.topicTags}`} value={Array.isArray(t.tags) ? t.tags.join(" ") : (t.tags as string)}
+              <input type="text" className="wide" aria-label={`${t.name} фразы`} placeholder={`фразы через запятую, до ${LIMITS.topicPhrases} — ищем первыми`} value={Array.isArray(t.phrases) ? t.phrases.join(", ") : (t.phrases as string)}
+                onChange={(e) => upTopic(t.id, { phrases: e.target.value as unknown as string[] })} />
+              <textarea className="wide" rows={3} aria-label={`${t.name} хештеги`} placeholder={`#хештеги, до ${LIMITS.topicTags}`} value={Array.isArray(t.tags) ? t.tags.join(" ") : (t.tags as string)}
                 onChange={(e) => upTopic(t.id, { tags: e.target.value as unknown as string[] })} />
             </div>
           ))}
@@ -607,8 +609,8 @@ function Ideas({ value: s, set, dirty }: { value: IdeasSettings; set: (fn: (v: I
           <Field label="Максимальная длина ролика" hint="секунд"><input type="text" className="num" {...num("maxDurationSec")} /></Field>
           <Field label="Роликов на Тему в выпуске"><input type="text" className="num" {...num("perTopic")} /></Field>
           <Field label="Роликов в выпуске, не больше"><input type="text" className="num" {...num("maxPerDigest")} /></Field>
-          <Field label="Роликов на один запрос" hint="слово или хештег"><input type="text" className="num" {...num("perWord")} /></Field>
-          <Field label="Слов и хештегов всего, не больше"><input type="text" className="num" {...num("maxQueries")} /></Field>
+          <Field label="Роликов на один запрос" hint="фраза, слово или хештег"><input type="text" className="num" {...num("perWord")} /></Field>
+          <Field label="Фраз, слов и хештегов всего, не больше"><input type="text" className="num" {...num("maxQueries")} /></Field>
         </div>
         {(["Tiktok", "Instagram"] as const).map((p) => {
           const id = p === "Tiktok" ? "tiktok" : "instagram";
@@ -638,6 +640,9 @@ function Ideas({ value: s, set, dirty }: { value: IdeasSettings; set: (fn: (v: I
             <Toggle label="Хештеги в Instagram" on={s.instagramTags} onChange={(instagramTags) => up({ instagramTags })} />
           </Row>
         )}
+        <Row title="Общие хештеги: только про авто" hint="ролик по #pov, #скетч, #алматы берём, если в подписи есть слова про авто или сервис">
+          <Toggle label="Общие хештеги: только про авто" on={s.autoOnly} onChange={(autoOnly) => up({ autoOnly })} />
+        </Row>
         <Row title="Запасной YouTube" hint="если TikTok или Instagram в этот раз не собрались">
           <Toggle label="Запасной YouTube" on={s.youtubeFallback} onChange={(youtubeFallback) => up({ youtubeFallback })} />
         </Row>
