@@ -1,7 +1,7 @@
 ---
 type: task
 status: open
-assignee:
+assignee: claude-session-34
 blocked_by: [33]
 ---
 # Приёмка этапа «публикация»: контрольный прогон и неделя работы
