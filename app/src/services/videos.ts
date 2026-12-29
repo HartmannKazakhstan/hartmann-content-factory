@@ -31,6 +31,7 @@ import { deliver } from "./notifications.ts";
 import { getSection } from "./settings.ts";
 import { enqueueTexts, textsView } from "./texts.ts";
 import { approvalView, resubmittedWithFile } from "./approval.ts";
+import { heldTexts } from "./text-versions.ts";
 import { ensureThumb, thumbsOf, type Thumb } from "./thumbs.ts";
 import { anyPublished, publicationsView } from "./publications.ts";
 import { videoStats } from "./reports.ts";
@@ -129,8 +130,7 @@ function storeFile(ctx: Ctx, videoId: number, version: number, src: string, name
   return dest;
 }
 
-function insertFile(ctx: Ctx, videoId: number, version: number, f: NewFile, source: "bot" | "panel", by: number, now: string) {
-  const stored = storeFile(ctx, videoId, version, f.path, f.name);
+function insertFile(ctx: Ctx, videoId: number, version: number, f: NewFile, stored: string, source: "bot" | "panel", by: number, now: string) {
   ctx.db
     .prepare(
       `INSERT INTO video_files (video_id, version, path, original_name, size, container, video_codec, width, height,
@@ -165,7 +165,7 @@ export function createVideo(
         o.choice?.time.kind ?? null, o.choice?.time.at ?? null, o.source, o.choice ? null : "platforms",
         o.choice ? now : null, o.noteId ?? null, now, now);
     id = Number(r.lastInsertRowid);
-    insertFile(ctx, id, 1, o.file, o.source, author.id, now);
+    insertFile(ctx, id, 1, o.file, storeFile(ctx, id, 1, o.file.path, o.file.name), o.source, author.id, now);
     if (o.choice) enqueueTexts(ctx, id, { by: author.id });
     ctx.db.exec("COMMIT");
   } catch (e) {
@@ -177,29 +177,41 @@ export function createVideo(
   return getVideo(ctx, id)!;
 }
 
-/** Заменить файл (тикет 09, п. 4): новая версия, прежние — в истории. С Доработки Видео снова ждёт Одобрения. */
-export async function replaceFile(ctx: Ctx, actor: PersonRow, videoId: number, f: NewFile, source: "bot" | "panel", ip?: string): Promise<{ version: number; resubmitted: boolean }> {
-  const v = visibleVideo(ctx, actor, videoId);
-  if (!canReplaceFile(personOf(actor), { authorId: v.author_id, status: v.status }, anyPublished(ctx, v.id))) {
-    throw new UserError("Заменить файл уже нельзя: Видео одобрено или закрыто");
-  }
+/**
+ * Заменить файл (тикет 09, п. 4): новая версия, прежние — в истории. С Доработки Видео снова ждёт Одобрения.
+ * textsHeld — Видео уже в плане выхода, а тексты по прежнему файлу: Публикации ждут решения (тикет 51).
+ */
+export async function replaceFile(ctx: Ctx, actor: PersonRow, videoId: number, f: NewFile, source: "bot" | "panel", ip?: string): Promise<{ version: number; resubmitted: boolean; textsHeld: boolean }> {
+  const replaceable = () => {
+    const x = visibleVideo(ctx, actor, videoId);
+    if (!canReplaceFile(personOf(actor), { authorId: x.author_id, status: x.status }, anyPublished(ctx, x.id))) {
+      throw new UserError("Заменить файл уже нельзя: Видео одобрено или закрыто");
+    }
+    return x;
+  };
+  let v = replaceable();
   const now = iso(ctx.now());
   const version = (currentFile(ctx, v.id)?.version ?? 0) + 1;
-  ctx.db.exec("BEGIN");
+  // Большой файл может копироваться долго — до блокировки базы. За это время работник мог закончить тексты
+  // или начать выпуск, поэтому под блокировкой всё проверяем снова.
+  const stored = storeFile(ctx, v.id, version, f.path, f.name);
+  ctx.db.exec("BEGIN IMMEDIATE");
   try {
-    insertFile(ctx, v.id, version, f, source, actor.id, now);
+    v = replaceable();
+    insertFile(ctx, v.id, version, f, stored, source, actor.id, now);
     const next = v.status === "rework" ? moveVideo(v.status, "awaiting_approval") : v.status;
     ctx.db.prepare("UPDATE videos SET status = ?, status_at = CASE WHEN status = ? THEN status_at ELSE ? END, updated_at = ? WHERE id = ?")
       .run(next, next, now, now, v.id);
     ctx.db.exec("COMMIT");
   } catch (e) {
     ctx.db.exec("ROLLBACK");
+    fs.rmSync(stored, { force: true });
     throw e;
   }
   audit(ctx, actorOf(actor, ip), "video_file_replaced", `Видео №${v.id} «${v.title}»: файл заменён, версия ${version} (${f.name}, ${fmtSize(f.size)})`);
   const resubmitted = v.status === "rework";
   if (resubmitted) await resubmittedWithFile(ctx, actor.id, v.id, version);
-  return { version, resubmitted };
+  return { version, resubmitted, textsHeld: v.status === "approved" && heldTexts(ctx, v.id).length > 0 };
 }
 
 /** Закончить выбор Площадок и времени: Черновик → «Готовятся тексты». */

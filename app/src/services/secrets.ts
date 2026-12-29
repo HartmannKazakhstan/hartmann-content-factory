@@ -8,11 +8,12 @@ const KNOWN = new Set([...KEY_NAMES, ...TOKEN_NAMES]);
 export class SecretStore {
   private values = new Map<string, string>();
 
-  constructor(
-    private envFile: string,
-    private backupDir: string,
-    initial: NodeJS.ProcessEnv = {},
-  ) {
+  private envFile: string;
+  private backupDir: string;
+
+  constructor(envFile: string, backupDir: string, initial: NodeJS.ProcessEnv = {}) {
+    this.envFile = envFile;
+    this.backupDir = backupDir;
     for (const name of KNOWN) {
       const v = initial[name];
       if (v) this.values.set(name, v);

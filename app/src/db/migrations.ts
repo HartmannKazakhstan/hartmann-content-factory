@@ -716,4 +716,13 @@ export const migrations: Migration[] = [
       ALTER TABLE digests ADD COLUMN topic_error TEXT;                     -- проверка темы не прошла: выпуск вышел без неё
     `,
   },
+  {
+    id: 18,
+    name: "Версия файла у текстов и задач ИИ (тикет 51)",
+    sql: `
+      ALTER TABLE text_jobs ADD COLUMN file_version INTEGER;        -- по какой версии файла работает задача
+      ALTER TABLE video_texts ADD COLUMN file_version INTEGER;      -- по какой версии написан текст; NULL — до этой миграции
+      ALTER TABLE video_texts ADD COLUMN accepted_version INTEGER;  -- для какой версии человек оставил прежний текст
+    `,
+  },
 ];

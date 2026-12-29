@@ -6,6 +6,7 @@ import { LANG_CHOICES, LANG_SHORT, MAX_CHARS, composePost } from "../../src/doma
 import { PLATFORMS, type Platform } from "../../src/domain/types.ts";
 import { icons } from "../icons.tsx";
 import { ApiError, ErrorMsg, Link, api, fmtTime, todayLine, Thumb, useApi, useToast, type Person, type ThumbInfo } from "../lib.tsx";
+import { draftAlive, editDraft, type Draft } from "../drafts.ts";
 import { Header } from "./shell.tsx";
 import { MoveSheet } from "./calendar.tsx";
 import { PubNumbers } from "./reports.tsx";
@@ -230,6 +231,8 @@ export type Pub = {
   url: string | null;
   publishedAt: string | null;
   error: string | null;
+  /** Ждёт решения о тексте: файл заменили (тикет 51). */
+  waitsTexts: boolean;
   textUpdatedAt: string | null;
   method: string;
   connection: string;
@@ -246,8 +249,10 @@ export type Approval = {
   exits: Partial<Record<Platform, string>>;
   reworkComment: string | null;
   decisions: Decision[];
+  /** Файл заменён после текстов (тикет 51): на каких Площадках текст по прежнему файлу. */
   newFile: boolean;
-  can: { decide: boolean; withdraw: boolean; resubmit: boolean; rewriteByFile: boolean };
+  staleTexts: Platform[];
+  can: { decide: boolean; withdraw: boolean; resubmit: boolean; rewriteByFile: boolean; keepTexts: boolean };
 };
 
 export type TextItem = {
@@ -523,6 +528,7 @@ const PUB_TONE: Record<Pub["status"], string> = { scheduled: "pl", publishing: "
 /** Строка под названием Площадки: когда вышла, когда выйдет, какая попытка. */
 function pubWhen(p: Pub): string {
   if (p.status === "published") return `вышла ${fmtTime(p.publishedAt!)}${p.textUpdatedAt ? ` · текст обновлён ${fmtTime(p.textUpdatedAt)}` : ""}`;
+  if (p.waitsTexts) return "ждёт решения о тексте";
   if (p.status === "scheduled" && p.attempts) return `повтор ${p.attempts} из 3 · ${p.nextAttemptAt ? fmtTime(p.nextAttemptAt) : "сейчас"}`;
   if (p.status === "scheduled") return new Date(p.scheduledAt).getTime() <= Date.now() + 30_000 ? "выходит сейчас" : `выход ${fmtTime(p.scheduledAt)}`;
   if (p.status === "publishing") return p.attempts ? `повтор ${p.attempts} из 3 · сейчас` : p.method === "buffer" ? "загрузка через Buffer" : "загрузка на Площадку";
@@ -534,7 +540,10 @@ function pubWhen(p: Pub): string {
 
 function TextCard({ v, item: i, busy, act, pub, pubAct, moved, go }: { v: VideoFull; item: TextItem; busy: string | null; act: Act; pub?: Pub; pubAct: PubAct; moved: (msg: string) => void; go: (to: string) => void }) {
   const [moving, setMoving] = useState(false);
-  const [edit, setEdit] = useState<{ title: string; body: string; signature: string; hashtags: string } | null>(null);
+  const [draft, setDraft] = useState<Draft | null>(null);
+  // Пока поле было открыто, текст переписали («по новому файлу», смена языка) — старая правка его не затрёт (тикет 51).
+  const edit = draft && draftAlive(i, draft) ? draft : null;
+  const setEdit = (d: Draft | null) => setDraft(d);
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const out = pub?.status === "published" || pub?.status === "publishing";
@@ -546,9 +555,10 @@ function TextCard({ v, item: i, busy, act, pub, pubAct, moved, go }: { v: VideoF
   const who = i.editedBy ? `поправил(а) ${i.editedBy}` : i.model ? `ИИ · ${i.model}` : "";
   const save = async () => {
     if (!edit) return;
+    const { base: _, ...fields } = edit;
     const ok = pub?.status === "published"
-      ? await pubAct(pub.id, "text", edit, `${PLATFORM_NAMES[i.platform]}: текст обновлён на Площадке`)
-      : await act(`save-${i.platform}`, `/${i.platform}`, edit, `${PLATFORM_NAMES[i.platform]}: текст сохранён`);
+      ? await pubAct(pub.id, "text", fields, `${PLATFORM_NAMES[i.platform]}: текст обновлён на Площадке`)
+      : await act(`save-${i.platform}`, `/${i.platform}`, fields, `${PLATFORM_NAMES[i.platform]}: текст сохранён`);
     if (ok) setEdit(null);
   };
   return (
@@ -604,7 +614,7 @@ function TextCard({ v, item: i, busy, act, pub, pubAct, moved, go }: { v: VideoF
       {pub?.status === "waiting_connection" && <div className="warn">{icon.warn}Публикация выйдет сама сразу после подключения Площадки.</div>}
       {!edit && i.body && (can || canUpdate || pub?.can.cancel || pub?.can.retry || pub?.can.connect || pub?.can.delete || pub?.can.move) && (
         <div className="acts">
-          {(can || canUpdate) && <button className="btn sm" disabled={i.working} onClick={() => setEdit({ title: i.title, body: i.body, signature: i.signature, hashtags: i.hashtags.join(" ") })}>{icon.edit}Править тексты</button>}
+          {(can || canUpdate) && <button className="btn sm" disabled={i.working} onClick={() => setEdit(editDraft(i, undefined, {}))}>{icon.edit}Править тексты</button>}
           {can && <button className="btn sm ai" disabled={i.working || !!busy} onClick={() => act(`rw-${i.platform}`, `/${i.platform}/rewrite`, {}, `${PLATFORM_NAMES[i.platform]}: ИИ пишет другой вариант`)}>{icon.redo}Переписать ИИ</button>}
           {pub?.can.move && <button className="btn sm" disabled={!!busy} onClick={() => setMoving(true)}>{icons.calendar}Перенести</button>}
           {pub?.can.cancel && (confirmCancel
@@ -662,11 +672,11 @@ function ApprovalActions({ v, busy, setBusy, onDone }: { v: VideoFull; busy: str
   const a = v.approval;
   const [confirm, setConfirm] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const run = async (key: string, path: string, msg: string) => {
+  const run = async (key: string, path: string, msg: string, body: unknown = {}) => {
     setBusy(key);
     setErr(null);
     try {
-      await api(`/videos/${v.id}${path}`, {});
+      await api(`/videos/${v.id}${path}`, body);
       setConfirm(false);
       onDone(msg);
     } catch (e) {
@@ -685,10 +695,13 @@ function ApprovalActions({ v, busy, setBusy, onDone }: { v: VideoFull; busy: str
       {v.status === "awaiting_approval" && a.can.withdraw && (
         <div className="sub">Видео ждёт Одобрения Админа. До решения можно поправить тексты, заменить файл или отозвать Видео.</div>
       )}
-      {showFile && <div className="sub">Файл заменён после того, как ИИ написал тексты. Переписать их по новому файлу?</div>}
+      {showFile && (a.can.keepTexts
+        ? <div className="sub">Файл заменён, а тексты написаны по прежнему ({a.staleTexts.map((p) => PLATFORM_NAMES[p]).join(", ")}). Публикации ждут вашего решения: переписать тексты или оставить как есть.</div>
+        : <div className="sub">Файл заменён после того, как ИИ написал тексты. Переписать их по новому файлу?</div>)}
       <ErrorMsg error={err} />
       <div className="acts">
         {showFile && <button className="btn ai" disabled={!!busy || v.texts.working} onClick={() => run("byfile", "/texts/by-file", "ИИ переписывает тексты по новому файлу")}>{icon.redo}Переписать тексты по новому файлу</button>}
+        {a.can.keepTexts && <button className="btn" disabled={!!busy || v.texts.working} onClick={() => run("keep", "/texts/keep", "Прежние тексты оставлены, Публикации выйдут по плану", { fileVersion: v.files[0]?.version })}>Оставить прежние тексты</button>}
         {a.can.resubmit && <button className="btn p" disabled={!!busy} onClick={() => run("resubmit", "/resubmit", "Видео снова ждёт Одобрения")}>Снова на Одобрение</button>}
         {a.can.withdraw && (confirm
           ? <><button className="btn" onClick={() => setConfirm(false)}>Отмена</button><button className="btn r" disabled={!!busy} onClick={() => run("withdraw", "/withdraw", "Видео отозвано")}>Да, отозвать</button></>

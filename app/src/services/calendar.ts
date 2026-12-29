@@ -8,6 +8,7 @@ import { iso, type Ctx } from "./context.ts";
 import type { PersonRow } from "./people.ts";
 import { canMove, type PublicationRow } from "./publications.ts";
 import { getSection } from "./settings.ts";
+import { textOnHold } from "./text-versions.ts";
 import { platformsOf } from "./texts.ts";
 import type { VideoRow } from "./videos.ts";
 
@@ -51,15 +52,16 @@ export function calendarWeek(ctx: Ctx, viewer: PersonRow, weekIso?: string) {
   const settings = getSection(ctx, "platforms");
   const dayOf = (t: number) => Math.floor((t - from) / DAY_MS);
 
-  const rows = ctx.db.prepare(`SELECT p.*, v.title AS v_title, v.author_id AS v_author, v.status AS v_status FROM publications p
+  const rows = ctx.db.prepare(`SELECT p.*, v.title AS v_title, v.author_id AS v_author, v.status AS v_status,
+      p.status = 'scheduled' AND p.external_id IS NULL AND ${textOnHold("p")} AS waits_texts FROM publications p
     JOIN videos v ON v.id = p.video_id WHERE p.status != 'cancelled' AND p.scheduled_at >= ? AND p.scheduled_at < ? ORDER BY p.scheduled_at, p.id`)
-    .all(iso(new Date(from)), iso(new Date(to))) as (PublicationRow & { v_title: string; v_author: number; v_status: VideoRow["status"] })[];
+    .all(iso(new Date(from)), iso(new Date(to))) as (PublicationRow & { v_title: string; v_author: number; v_status: VideoRow["status"]; waits_texts: number })[];
 
   const items: CalItem[] = rows.map((r) => {
     const at = new Date(r.scheduled_at);
     const mine = admin || r.v_author === viewer.id;
     const [kind, label0] = KIND[r.status as Exclude<PublicationStatus, "cancelled">];
-    const label = r.status === "scheduled" && r.attempts > 0 ? "повтор" : label0;
+    const label = r.waits_texts ? "ждёт тексты" : r.status === "scheduled" && r.attempts > 0 ? "повтор" : label0;
     return {
       id: mine ? r.id : null,
       videoId: mine ? r.video_id : null,
@@ -68,7 +70,7 @@ export function calendarWeek(ctx: Ctx, viewer: PersonRow, weekIso?: string) {
       at: r.scheduled_at,
       day: dayOf(at.getTime()),
       time: localParts(at).time,
-      kind,
+      kind: r.waits_texts ? "wt" : kind,
       label,
       canMove: mine && canMove(viewer, { id: r.video_id, author_id: r.v_author, status: r.v_status } as VideoRow, r),
     };

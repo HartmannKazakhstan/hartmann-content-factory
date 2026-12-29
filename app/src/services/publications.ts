@@ -20,6 +20,7 @@ import { iso, type Actor, type Ctx } from "./context.ts";
 import { UserError, actorOf, getPerson, notifyAdmins, type PersonRow } from "./people.ts";
 import { adapterFor, getConnection, isConnected, markExpired } from "./platforms.ts";
 import { getSection } from "./settings.ts";
+import { heldTexts, textOnHold } from "./text-versions.ts";
 import { currentFile, getVideo, notifyPerson, personOf, visibleVideo, type FileRow, type VideoRow } from "./videos.ts";
 
 export type PublicationRow = {
@@ -136,13 +137,14 @@ export function resetStalePublications(ctx: Ctx): number {
   return Number(ctx.db.prepare("UPDATE publications SET started_at = NULL WHERE started_at IS NOT NULL AND status IN ('scheduled', 'publishing')").run().changes);
 }
 
-/** Взять следующую Публикацию этой Площадки, которой пора выходить (или проверить отложенную). */
+/** Взять следующую Публикацию этой Площадки, которой пора выходить (или проверить отложенную). С текстом от другой версии файла — ждёт (тикет 51). */
 function claim(ctx: Ctx, p: Platform): PublicationRow | undefined {
   const now = iso(ctx.now());
   const row = ctx.db.prepare(`SELECT * FROM publications WHERE platform = ? AND status IN ('scheduled', 'publishing') AND started_at IS NULL
-    AND COALESCE(next_attempt_at, scheduled_at) <= ? ORDER BY COALESCE(next_attempt_at, scheduled_at), id LIMIT 1`).get(p, now) as PublicationRow | undefined;
+    AND COALESCE(next_attempt_at, scheduled_at) <= ? AND (external_id IS NOT NULL OR NOT ${textOnHold()}) ORDER BY COALESCE(next_attempt_at, scheduled_at), id LIMIT 1`).get(p, now) as PublicationRow | undefined;
   if (!row) return undefined;
-  const ok = ctx.db.prepare("UPDATE publications SET started_at = ?, status = 'publishing', updated_at = ? WHERE id = ? AND started_at IS NULL").run(now, now, row.id);
+  const ok = ctx.db.prepare(`UPDATE publications SET started_at = ?, status = 'publishing', updated_at = ? WHERE id = ? AND started_at IS NULL
+    AND (external_id IS NOT NULL OR NOT ${textOnHold()})`).run(now, now, row.id);
   return ok.changes ? { ...row, status: "publishing", started_at: now } : undefined;
 }
 
@@ -421,6 +423,7 @@ export function publicationsView(ctx: Ctx, viewer: PersonRow, v: VideoRow) {
   const me = personOf(viewer);
   const ref = { authorId: v.author_id, status: v.status };
   const settings = getSection(ctx, "platforms");
+  const held = heldTexts(ctx, v.id);
   return Object.fromEntries(publicationsOf(ctx, v.id).map((p) => {
     const conn = getConnection(ctx, p.platform);
     return [p.platform, {
@@ -433,6 +436,8 @@ export function publicationsView(ctx: Ctx, viewer: PersonRow, v: VideoRow) {
       url: p.url,
       publishedAt: p.published_at,
       error: p.error,
+      /** Файл заменён после текстов: выйдет, когда текст перепишут или оставят. */
+      waitsTexts: p.status === "scheduled" && !p.external_id && held.includes(p.platform),
       textUpdatedAt: p.text_updated_at,
       method: settings[p.platform].method,
       connection: conn?.status ?? "disconnected",

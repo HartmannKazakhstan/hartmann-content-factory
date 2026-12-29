@@ -25,7 +25,7 @@ import {
   visibleVideo,
 } from "../services/videos.ts";
 import { changeLanguage, editText, retryTexts, rewritePlatform } from "../services/texts.ts";
-import { approvalQueue, approve, reject, resubmit, rewriteByFile, saveProposal, sendToRework, withdraw } from "../services/approval.ts";
+import { approvalQueue, approve, keepTexts, reject, resubmit, rewriteByFile, saveProposal, sendToRework, withdraw } from "../services/approval.ts";
 import { requireAuth, str } from "./http.ts";
 
 const choiceOf = (ctx: Ctx, body: any, size: number) => {
@@ -177,6 +177,11 @@ export async function videoRoutes(app: FastifyInstance, ctx: Ctx) {
   });
   app.post("/api/videos/:id/texts/by-file", { preHandler: requireAuth }, async (req) => {
     rewriteByFile(ctx, req.person!, idOf(req), req.ip);
+    return videoView(ctx, req.person!, idOf(req));
+  });
+
+  app.post("/api/videos/:id/texts/keep", { preHandler: requireAuth }, async (req) => {
+    keepTexts(ctx, req.person!, idOf(req), (req.body as any)?.fileVersion, req.ip);
     return videoView(ctx, req.person!, idOf(req));
   });
 

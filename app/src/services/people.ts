@@ -44,12 +44,12 @@ export type PersonRow = {
 export type Meta = { ip: string; userAgent: string };
 
 export class UserError extends Error {
-  constructor(
-    message: string,
-    public code = "bad_request",
-    public status = 400,
-  ) {
+  code: string;
+  status: number;
+  constructor(message: string, code = "bad_request", status = 400) {
     super(message);
+    this.code = code;
+    this.status = status;
   }
 }
 
@@ -213,11 +213,16 @@ export type LoginResult =
 export async function passwordLogin(ctx: Ctx, rawLogin: string, password: string, meta: Meta): Promise<LoginResult> {
   const login = normalizeLogin(rawLogin).slice(0, 64);
   const now = ctx.now();
-  const state = failureState(ctx, login);
+  let state = failureState(ctx, login);
   if (isLocked(state, now)) return { kind: "locked", until: iso(state!.lockedUntil!) };
 
+  const checked = byLogin(ctx, login);
+  const matches = await verifyPassword(password, checked?.password_hash ?? null);
+  // Пока пароль проверялся, его могли сбросить, а человека удалить: решаем по тому, что в базе сейчас (тикет 51).
+  state = failureState(ctx, login);
+  if (isLocked(state, now)) return { kind: "locked", until: iso(state!.lockedUntil!) };
   const person = byLogin(ctx, login);
-  const ok = await verifyPassword(password, person?.password_hash ?? null);
+  const ok = matches && person?.id === checked?.id && person?.password_hash === checked?.password_hash;
   if (!ok || !person) {
     const next = afterFailure(state, now);
     ctx.db
@@ -347,8 +352,9 @@ export function endSession(ctx: Ctx, sessionId: number): void {
   ctx.db.prepare("UPDATE sessions SET ended_at = ? WHERE id = ? AND ended_at IS NULL").run(iso(ctx.now()), sessionId);
 }
 
-/** Завершает все входы человека; возвращает, сколько было. */
+/** Завершает все входы человека, и начатые тоже: выданный код больше не пустит (тикет 51). Возвращает, сколько было входов. */
 export function endAllSessions(ctx: Ctx, personId: number): number {
+  ctx.db.prepare("UPDATE login_challenges SET used_at = ? WHERE person_id = ? AND used_at IS NULL").run(iso(ctx.now()), personId);
   const r = ctx.db
     .prepare("UPDATE sessions SET ended_at = ? WHERE person_id = ? AND ended_at IS NULL")
     .run(iso(ctx.now()), personId);
@@ -447,13 +453,20 @@ export function linkInfo(ctx: Ctx, token: string): { kind: LinkKind; name: strin
   return { kind: link.kind, name: p.display_name, login: p.login };
 }
 
-/** Новый пароль по ссылке сброса: все прежние входы завершаются. */
-export async function resetPassword(ctx: Ctx, token: string, password: string, ip: string): Promise<PersonRow> {
-  const link = peekLink(ctx, token, ["reset"]);
+/** Действующая ссылка на человека. Зовём и после подсчёта хеша: за это время её могли использовать или отозвать. */
+function personLink(ctx: Ctx, token: string, kind: LinkKind): LinkRow & { person_id: number } {
+  const link = peekLink(ctx, token, [kind]);
   if (!link?.person_id) throw new UserError("Ссылка не действует: она устарела или уже использована", "link_invalid", 410);
+  return { ...link, person_id: link.person_id };
+}
+
+/** Новый пароль по ссылке сброса: все прежние входы завершаются, начатые — тоже. */
+export async function resetPassword(ctx: Ctx, token: string, password: string, ip: string): Promise<PersonRow> {
+  personLink(ctx, token, "reset");
   const problem = passwordProblem(password);
   if (problem) throw new UserError(problem);
   const hash = await hashPassword(password);
+  const link = personLink(ctx, token, "reset");
   useLink(ctx, link.id);
   ctx.db
     .prepare("UPDATE people SET password_hash = ?, password_changed_at = ? WHERE id = ?")
@@ -473,13 +486,17 @@ export async function createLogin(
   password: string,
   meta: Meta,
 ): Promise<{ token: string; person: PersonRow }> {
-  const link = peekLink(ctx, token, ["create_login"]);
-  if (!link?.person_id) throw new UserError("Ссылка не действует: она устарела или уже использована", "link_invalid", 410);
+  personLink(ctx, token, "create_login");
   const login = normalizeLogin(rawLogin);
   const problem = loginProblem(login) ?? passwordProblem(password);
   if (problem) throw new UserError(problem);
-  if (byLogin(ctx, login)) throw new UserError("Такой логин уже занят");
+  const free = () => {
+    if (byLogin(ctx, login)) throw new UserError("Такой логин уже занят");
+  };
+  free();
   const hash = await hashPassword(password);
+  const link = personLink(ctx, token, "create_login");
+  free();
   useLink(ctx, link.id);
   ctx.db
     .prepare("UPDATE people SET login = ?, password_hash = ?, password_changed_at = ? WHERE id = ?")

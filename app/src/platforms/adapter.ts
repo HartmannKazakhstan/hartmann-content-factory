@@ -39,11 +39,10 @@ export interface PlatformAdapter {
 
 /** Ошибка Площадки внутри адаптера: accessExpired — доступ истёк или отозван (Публикация ждёт подключения). */
 export class PlatformError extends Error {
-  constructor(
-    message: string,
-    public accessExpired = false,
-  ) {
+  accessExpired: boolean;
+  constructor(message: string, accessExpired = false) {
     super(message);
+    this.accessExpired = accessExpired;
   }
 }
 
@@ -65,10 +64,12 @@ export class FakeAdapter implements PlatformAdapter {
   updateScript: UpdateResult[] = [];
   removed: string[] = [];
   removeScript: UpdateResult[] = [];
-  constructor(
-    readonly platform: Platform,
-    public script: PublishResult[] = [],
-  ) {}
+  readonly platform: Platform;
+  script: PublishResult[];
+  constructor(platform: Platform, script: PublishResult[] = []) {
+    this.platform = platform;
+    this.script = script;
+  }
   async publish(input: PublishInput): Promise<PublishResult> {
     this.calls.push(input);
     return this.script.shift() ?? { ok: true, externalId: `${this.platform}-${this.calls.length}`, url: `https://example.test/${this.platform}/${this.calls.length}` };

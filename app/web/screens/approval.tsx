@@ -7,12 +7,12 @@ import { LANG_SHORT, MAX_CHARS, composePost } from "../../src/domain/texts.ts";
 import { PLATFORMS, type Platform } from "../../src/domain/types.ts";
 import { ApiError, ErrorMsg, Link, Seg, api, fmtTime, Thumb, useApi, useToast, type ThumbInfo } from "../lib.tsx";
 import { Header } from "./shell.tsx";
+import { changedDraft, editDraft, fieldsOf, liveDrafts, type Draft, type Fields } from "../drafts.ts";
 import { astanaIso } from "./upload.tsx";
-import { DecisionsCard, type TextItem, type VideoFull } from "./videos.tsx";
+import { DecisionsCard, type VideoFull } from "./videos.tsx";
 
 type Queue = { items: { id: number; title: string; author: string; waitingSince: string; wait: string; platforms: Platform[]; thumb: ThumbInfo | null }[] };
 type TimeKind = "now" | "next_slot" | "exact";
-type Draft = { title: string; body: string; signature: string; hashtags: string };
 
 const svg = {
   back: <svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6" /></svg>,
@@ -29,9 +29,6 @@ function astanaLocal(iso: string | null): string {
   const d = new Date(new Date(iso).getTime() + 5 * 3600_000);
   return d.toISOString().slice(0, 16);
 }
-
-const draftOf = (i: TextItem): Draft => ({ title: i.title, body: i.body, signature: i.signature, hashtags: i.hashtags.join(" ") });
-const sameDraft = (a: Draft, b: Draft) => a.title === b.title && a.body === b.body && a.signature === b.signature && a.hashtags.trim() === b.hashtags.trim();
 
 export function ApprovalScreen({ id, go, onChanged }: { id: number | null; go: (to: string) => void; onChanged: () => void }) {
   const queue = useApi<Queue>("/approval/queue");
@@ -95,16 +92,12 @@ function Review({ id, go, onDecided }: { id: number; go: (to: string) => void; o
     const timer = setInterval(reload, 3000);
     return () => clearInterval(timer);
   }, [working, reload]);
-  // Черновики правки — из свежих текстов, если человек их ещё не трогал.
+  // Правка живёт, пока её текст не переписали: иначе старый текст сохранился бы поверх нового (тикет 51).
   useEffect(() => {
     if (!v) return;
     setPlats((p) => p ?? v.platforms);
     setTime((t) => t ?? { kind: (v.time.kind as TimeKind) ?? "next_slot", at: astanaLocal(v.time.at) });
-    setDrafts((d) => {
-      const out = { ...d };
-      for (const i of v.texts.items) if (!out[i.platform] || !i.body || i.working) out[i.platform] = draftOf(i);
-      return out;
-    });
+    setDrafts((d) => liveDrafts(d, v.texts.items));
   }, [v]);
 
   if (!v) return <ErrorMsg error={error} />;
@@ -140,11 +133,10 @@ function Review({ id, go, onDecided }: { id: number; go: (to: string) => void; o
         reload();
       } else if (step > 0 && step < last) {
         const p = saved[step - 1]!;
-        const i = textOf(p);
-        const d = drafts[p];
-        if (i && d && i.body && !sameDraft(d, draftOf(i))) {
+        const changed = changedDraft(textOf(p), drafts[p]);
+        if (changed) {
           setBusy(true);
-          await api(`/videos/${v.id}/texts/${p}`, d);
+          await api(`/videos/${v.id}/texts/${p}`, changed);
           reload();
         }
       }
@@ -170,7 +162,7 @@ function Review({ id, go, onDecided }: { id: number; go: (to: string) => void; o
     if (kind === "rework" && !comment.trim()) return setErr("Напишите в комментарии, что поправить — Оператор увидит это в Telegram");
     setBusy(true);
     try {
-      await api(`/videos/${v.id}/${kind}`, kind === "approve" ? choiceBody() : { comment });
+      await api(`/videos/${v.id}/${kind}`, kind === "approve" ? { ...choiceBody(), fileVersion: file?.version } : { comment });
       onDecided(kind === "approve" ? `«${v.title}» одобрено` : kind === "rework" ? `«${v.title}» — на Доработку` : `«${v.title}» отклонено`);
     } catch (e) {
       setErr((e as ApiError).message);
@@ -181,22 +173,28 @@ function Review({ id, go, onDecided }: { id: number; go: (to: string) => void; o
   };
   const rewrite = async (p: Platform) => {
     setErr(null);
+    setBusy(true);
     try {
       await api(`/videos/${v.id}/texts/${p}/rewrite`, {});
-      setDrafts((d) => ({ ...d, [p]: undefined }));
+      setDrafts(({ [p]: _, ...d }) => d);
       reload();
     } catch (e) {
       setErr((e as ApiError).message);
+    } finally {
+      setBusy(false);
     }
   };
   const byFile = async () => {
     setErr(null);
+    setBusy(true);
     try {
       await api(`/videos/${v.id}/texts/by-file`, {});
       setDrafts({});
       reload();
     } catch (e) {
       setErr((e as ApiError).message);
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -210,6 +208,15 @@ function Review({ id, go, onDecided }: { id: number; go: (to: string) => void; o
     </div>
   );
 
+  const stale = v.approval.staleTexts;
+  const staleNote = v.approval.newFile && (
+    <div className="ap-file">
+      <span>Файл заменён (версия {file?.version}), тексты написаны по прежнему{stale.length < saved.length ? `: ${stale.map((p) => PLATFORM_NAMES[p]).join(", ")}` : ""}.
+        {shown === last && " «Одобрить» выпустит их как есть."}</span>
+      <button className="btn sm ai" disabled={busy || working} onClick={byFile}>{svg.redo}Переписать тексты по новому файлу</button>
+    </div>
+  );
+
   let pane;
   if (shown === 0) {
     const toggle = (p: Platform) => setPlats(chosen.includes(p) ? chosen.filter((x) => x !== p) : [...chosen, p]);
@@ -219,12 +226,7 @@ function Review({ id, go, onDecided }: { id: number; go: (to: string) => void; o
         <h2 className="ap-h2">{v.title}</h2>
         <div className="note"><small>Комментарий {v.authorRole === "admin" ? "Админа" : "Оператора"}</small>{v.comment || <span className="dim">без комментария</span>}</div>
         {v.approval.reworkComment && <div className="note rw"><small>Было на Доработке</small>{v.approval.reworkComment}</div>}
-        {v.approval.newFile && (
-          <div className="ap-file">
-            <span>Файл заменён (версия {file?.version}) — тексты написаны по прежнему.</span>
-            <button className="btn sm ai" disabled={busy || working} onClick={byFile}>{svg.redo}Переписать тексты по новому файлу</button>
-          </div>
-        )}
+        {staleNote}
         <div className="field ap-field">
           <label>Площадки <em>предложение {v.author} — можно изменить</em></label>
           <div className="ap-plats">
@@ -261,8 +263,8 @@ function Review({ id, go, onDecided }: { id: number; go: (to: string) => void; o
   } else if (shown < last) {
     const p = saved[shown - 1]!;
     const i = textOf(p);
-    const d = drafts[p] ?? (i ? draftOf(i) : { title: "", body: "", signature: "", hashtags: "" });
-    const set = (patch: Partial<Draft>) => setDrafts((all) => ({ ...all, [p]: { ...d, ...patch } }));
+    const d: Fields = drafts[p] ?? (i ? fieldsOf(i) : { title: "", body: "", signature: "", hashtags: "" });
+    const set = (patch: Partial<Fields>) => i && setDrafts((all) => ({ ...all, [p]: editDraft(i, all[p], patch) }));
     const tags = d.hashtags.split(/[\s,;]+/).filter(Boolean).map((w) => (w.startsWith("#") ? w : `#${w}`));
     const len = composePost({ body: d.body.trim(), signature: d.signature.trim(), hashtags: tags }).length;
     const max = MAX_CHARS[p];
@@ -306,6 +308,7 @@ function Review({ id, go, onDecided }: { id: number; go: (to: string) => void; o
       <>
         <div className="lbl"><i />Шаг {shown + 1} · Решение</div>
         <h2 className="ap-h2">Проверено Площадок: {saved.length} из 6</h2>
+        {staleNote}
         <div className="ap-sum">
           {PLATFORMS.map((p) => (
             <div key={p} className={saved.includes(p) ? "" : "x"}>

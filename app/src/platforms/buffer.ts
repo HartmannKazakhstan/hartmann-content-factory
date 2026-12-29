@@ -49,7 +49,10 @@ function fromPost(p: any): PublishResult {
 
 export class BufferTikTokAdapter implements PlatformAdapter {
   readonly platform = "tiktok" as const;
-  constructor(private d: Deps) {}
+  private d: Deps;
+  constructor(d: Deps) {
+    this.d = d;
+  }
 
   async publish(i: PublishInput): Promise<PublishResult> {
     try {

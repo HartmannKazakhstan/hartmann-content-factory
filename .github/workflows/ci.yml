@@ -26,3 +26,6 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      # Проверки в браузере: Chrome уже стоит на машине GitHub, ИИ и Telegram — заглушки.
+      - run: npm run test:e2e
+        timeout-minutes: 5

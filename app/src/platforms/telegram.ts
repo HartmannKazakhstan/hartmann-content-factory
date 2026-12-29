@@ -51,7 +51,10 @@ export async function checkChannel(d: Omit<Deps, "chatId" | "username">, channel
 
 export class TelegramChannelAdapter implements PlatformAdapter {
   readonly platform = "telegram" as const;
-  constructor(private d: Deps) {}
+  private d: Deps;
+  constructor(d: Deps) {
+    this.d = d;
+  }
 
   async publish(i: PublishInput): Promise<PublishResult> {
     try {

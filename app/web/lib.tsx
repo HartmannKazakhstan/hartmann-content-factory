@@ -4,8 +4,12 @@ import { useCallback, useEffect, useState, type CSSProperties, type ReactNode } 
 export type Person = { id: number; name: string; role: "admin" | "operator"; login: string | null; publishMode: string };
 
 export class ApiError extends Error {
-  constructor(public status: number, public body: any) {
+  status: number;
+  body: any;
+  constructor(status: number, body: any) {
     super(body?.message ?? body?.error ?? `HTTP ${status}`);
+    this.status = status;
+    this.body = body;
   }
 }
 

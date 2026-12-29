@@ -53,11 +53,14 @@ function markup(keyboard?: Keyboard) {
 }
 
 export class HttpTelegram implements TelegramClient {
-  constructor(
-    private apiUrl: string,
-    private token: () => string | undefined,
-    private fetchFn: typeof fetch = fetch,
-  ) {}
+  private apiUrl: string;
+  private token: () => string | undefined;
+  private fetchFn: typeof fetch;
+  constructor(apiUrl: string, token: () => string | undefined, fetchFn: typeof fetch = fetch) {
+    this.apiUrl = apiUrl;
+    this.token = token;
+    this.fetchFn = fetchFn;
+  }
 
   private async call<T>(method: string, body: unknown, token = this.token(), signal?: AbortSignal): Promise<T> {
     if (!token) throw new Error("не задан токен бота");

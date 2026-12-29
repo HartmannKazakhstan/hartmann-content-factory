@@ -45,7 +45,10 @@ export const isShort = (i: Pick<PublishInput, "width" | "height" | "durationSec"
 
 export class YouTubeAdapter implements PlatformAdapter {
   readonly platform = "youtube" as const;
-  constructor(private d: Deps) {}
+  private d: Deps;
+  constructor(d: Deps) {
+    this.d = d;
+  }
 
   async publish(i: PublishInput): Promise<PublishResult> {
     try {

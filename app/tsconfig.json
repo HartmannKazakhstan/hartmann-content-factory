@@ -6,11 +6,12 @@
     "lib": ["ES2023", "DOM"],
     "jsx": "react-jsx",
     "strict": true,
+    "erasableSyntaxOnly": true,
     "noEmit": true,
     "allowImportingTsExtensions": true,
     "verbatimModuleSyntax": true,
     "skipLibCheck": true,
     "types": ["node"]
   },
-  "include": ["src", "test", "web", "*.ts"]
+  "include": ["src", "test", "e2e", "web", "*.ts"]
 }

@@ -13,6 +13,7 @@ import { deliver } from "./notifications.ts";
 import { UserError, actorOf, getPerson, notifyAdmins, type PersonRow } from "./people.ts";
 import { getSection } from "./settings.ts";
 import { thumbsOf } from "./thumbs.ts";
+import { acceptTexts, staleTexts } from "./text-versions.ts";
 import { enqueueTexts, platformsOf } from "./texts.ts";
 import { schedulePublications, takenTimes } from "./publications.ts";
 import { currentFile, enabledPlatforms, getVideo, personOf, visibleVideo, type VideoRow } from "./videos.ts";
@@ -102,8 +103,8 @@ export function approvalView(ctx: Ctx, viewer: PersonRow, v: VideoRow) {
   const ref = { authorId: v.author_id, status: v.status };
   const decisions = ctx.db.prepare("SELECT * FROM video_decisions WHERE video_id = ? ORDER BY id DESC").all(v.id) as DecisionRow[];
   const names = new Map((ctx.db.prepare("SELECT id, display_name FROM people").all() as { id: number; display_name: string }[]).map((p) => [p.id, p.display_name]));
-  const file = currentFile(ctx, v.id);
-  const x = v as VideoRow & { transcript_version: number | null; approved_at: string | null };
+  const x = v as VideoRow & { approved_at: string | null };
+  const stale = staleTexts(ctx, v.id);
   const hasTexts = (ctx.db.prepare("SELECT COUNT(*) AS n FROM video_texts WHERE video_id = ?").get(v.id) as { n: number }).n > 0;
   const lastRework = decisions.find((d) => d.kind === "rework");
   const exits = v.time_kind ? exitPreview(ctx, { platforms: platformsOf(v), time: { kind: v.time_kind, at: v.time_at } }) : {};
@@ -119,13 +120,15 @@ export function approvalView(ctx: Ctx, viewer: PersonRow, v: VideoRow) {
       fileVersion: d.file_version,
       at: d.created_at,
     })),
-    /** Файл новее, чем расшифровка, по которой писались тексты. */
-    newFile: !!file && hasTexts && x.transcript_version !== null && file.version !== x.transcript_version,
+    /** Файл заменён после текстов (и прежние для новой версии не оставляли): на каких Площадках. */
+    newFile: stale.length > 0,
+    staleTexts: stale,
     can: {
       decide: canDecide(me, ref),
       withdraw: canWithdraw(me, ref),
       resubmit: canResubmit(me, ref),
       rewriteByFile: canEditTexts(me, ref) && hasTexts,
+      keepTexts: canEditTexts(me, ref) && v.status === "approved" && stale.length > 0,
     },
   };
 }
@@ -166,6 +169,8 @@ export function saveProposal(ctx: Ctx, admin: PersonRow, id: number, input: unkn
   }
 }
 
+const fileChanged = (version: number) => new UserError(`Файл заменён, сейчас версия ${version}. Посмотрите новый файл и тексты и решите ещё раз`);
+
 /** Одобрить: можно сразу изменить Площадки и время. «Сейчас» — сразу после Одобрения, от него же считаются Слоты. */
 export async function approve(ctx: Ctx, admin: PersonRow, id: number, input: unknown, ip?: string): Promise<void> {
   const v = deciding(ctx, admin, id);
@@ -174,6 +179,11 @@ export async function approve(ctx: Ctx, admin: PersonRow, id: number, input: unk
   const open = ctx.db.prepare("SELECT platform FROM text_jobs WHERE video_id = ? AND done_at IS NULL").all(v.id) as { platform: string | null }[];
   const notReady = choice.platforms.filter((p) => !withText.has(p) || open.some((j) => j.platform === null || j.platform === p));
   if (notReady.length) throw new UserError(`Тексты ещё пишутся: ${notReady.map((p) => PLATFORM_NAMES[p]).join(", ")} — подождите минуту`);
+  // Решение — про тот файл, который Админ видел: иначе новый файл или тексты по прежнему выйдут незаметно (тикет 51).
+  const seen = (input as { fileVersion?: unknown } | null)?.fileVersion;
+  const version = currentFile(ctx, v.id)?.version ?? 1;
+  const stale = staleTexts(ctx, v.id).filter((p) => choice.platforms.includes(p));
+  if ((seen !== undefined || stale.length > 0) && seen !== version) throw fileChanged(version);
   const now = iso(ctx.now());
   const exits = exitPreview(ctx, choice);
   ctx.db.exec("BEGIN");
@@ -181,7 +191,8 @@ export async function approve(ctx: Ctx, admin: PersonRow, id: number, input: unk
     ctx.db.prepare(`UPDATE videos SET status = ?, status_at = ?, platforms = ?, time_kind = ?, time_at = ?, approved_at = ?, approved_by = ?,
       updated_at = ? WHERE id = ?`)
       .run(moveVideo(v.status, "approved"), now, JSON.stringify(choice.platforms), choice.time.kind, choice.time.at ?? null, now, admin.id, now, v.id);
-    record(ctx, v.id, "approved", admin.id);
+    record(ctx, v.id, "approved", admin.id, stale.length ? `тексты по прежнему файлу: ${stale.map((p) => PLATFORM_NAMES[p]).join(", ")}` : "");
+    if (stale.length) acceptTexts(ctx, v.id, version);
     schedulePublications(ctx, v.id);
     ctx.db.exec("COMMIT");
   } catch (e) {
@@ -281,3 +292,15 @@ export function rewriteByFile(ctx: Ctx, actor: PersonRow, id: number, ip?: strin
   audit(ctx, actorOf(actor, ip), "texts_by_file", `Видео №${v.id} «${v.title}»: «Переписать тексты по новому файлу» (версия ${version})`);
 }
 
+/** «Оставить прежние тексты» у Видео в плане выхода: файл заменили, тексты подходят — Публикации выходят (тикет 51). */
+export function keepTexts(ctx: Ctx, actor: PersonRow, id: number, fileVersion: unknown, ip?: string): void {
+  const v = visibleVideo(ctx, actor, id);
+  if (v.status !== "approved" || !canEditTexts(personOf(actor), { authorId: v.author_id, status: v.status })) throw new UserError("Оставлять нечего: Публикации не ждут решения о текстах");
+  const version = currentFile(ctx, v.id)?.version ?? 1;
+  if (fileVersion !== version) throw fileChanged(version);
+  if (ctx.db.prepare("SELECT 1 FROM text_jobs WHERE video_id = ? AND done_at IS NULL").get(v.id)) throw new UserError("ИИ уже пишет тексты — подождите минуту");
+  const stale = staleTexts(ctx, v.id);
+  if (!stale.length) return;
+  acceptTexts(ctx, v.id, version);
+  audit(ctx, actorOf(actor, ip), "texts_kept", `Видео №${v.id} «${v.title}»: для файла версии ${version} оставлены прежние тексты (${stale.map((p) => PLATFORM_NAMES[p]).join(", ")})`);
+}

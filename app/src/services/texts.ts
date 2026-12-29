@@ -20,7 +20,7 @@ import {
   type TextsRequest,
 } from "../domain/texts.ts";
 import { PLATFORMS, type Platform } from "../domain/types.ts";
-import { moveVideo, statusAfterTexts } from "../domain/video.ts";
+import { FINAL_VIDEO_STATUSES, moveVideo, statusAfterTexts } from "../domain/video.ts";
 import { schedulePublications, textLocked } from "./publications.ts";
 import { TRANSCRIBE_MAX_BYTES, transcribe, writeTexts } from "./ai.ts";
 import { noteForVideo } from "./notes.ts";
@@ -42,6 +42,8 @@ type TextRow = {
   model: string;
   edited_by: string | null;
   updated_at: string;
+  file_version: number | null;
+  accepted_version: number | null;
 };
 type JobRow = {
   id: number;
@@ -53,6 +55,8 @@ type JobRow = {
   started_at: string | null;
   done_at: string | null;
   error: string | null;
+  /** Версия файла, по которой задача пишет тексты (тикет 51). */
+  file_version: number | null;
 };
 type VideoTexts = VideoRow & { transcript: string | null; transcript_version: number | null; transcript_langs: string; texts_error: string | null };
 
@@ -103,11 +107,19 @@ export function enqueueOrphans(ctx: Ctx): number {
 export async function runNextTextJob(ctx: Ctx): Promise<boolean> {
   const job = ctx.db.prepare("SELECT * FROM text_jobs WHERE done_at IS NULL AND started_at IS NULL ORDER BY id LIMIT 1").get() as JobRow | undefined;
   if (!job) return false;
-  ctx.db.prepare("UPDATE text_jobs SET started_at = ? WHERE id = ?").run(iso(ctx.now()), job.id);
+  job.file_version = currentFile(ctx, job.video_id)?.version ?? null;
+  ctx.db.prepare("UPDATE text_jobs SET started_at = ?, file_version = ? WHERE id = ?").run(iso(ctx.now()), job.file_version, job.id);
   let error: string | null = null;
   try {
     await runJob(ctx, job);
   } catch (e) {
+    // Пока задача шла, файл заменили: её ответ или ошибка — про прежний файл. Задача остаётся открытой и начнётся заново.
+    const v = getVideo(ctx, job.video_id);
+    if (v && !FINAL_VIDEO_STATUSES.includes(v.status) && fileReplaced(ctx, job)) {
+      ctx.db.prepare("UPDATE text_jobs SET started_at = NULL WHERE id = ?").run(job.id);
+      ctx.log(`тексты Видео №${job.video_id}: файл заменён, пишем заново по новой версии`);
+      return true;
+    }
     error = e instanceof TextsError || e instanceof UserError ? e.message : `сбой: ${(e as Error).message}`;
     ctx.log(`тексты Видео №${job.video_id}: ${error}`);
     await jobFailed(ctx, job, error);
@@ -115,6 +127,11 @@ export async function runNextTextJob(ctx: Ctx): Promise<boolean> {
   ctx.db.prepare("UPDATE text_jobs SET done_at = ?, error = ? WHERE id = ?").run(iso(ctx.now()), error, job.id);
   return true;
 }
+
+const fileReplaced = (ctx: Ctx, job: JobRow) => (currentFile(ctx, job.video_id)?.version ?? null) !== job.file_version;
+const assertSameFile = (ctx: Ctx, job: JobRow) => {
+  if (fileReplaced(ctx, job)) throw new TextsError("Файл заменили, пока писались тексты");
+};
 
 async function runJob(ctx: Ctx, job: JobRow): Promise<void> {
   const v = getVideo(ctx, job.video_id) as VideoTexts | undefined;
@@ -125,6 +142,7 @@ async function runJob(ctx: Ctx, job: JobRow): Promise<void> {
   ctx.secrets.reload(); // ключ могли ввести в панели после запуска работника
   const models = getSection(ctx, "models");
   const tr = await ensureTranscript(ctx, v, models.transcribe);
+  assertSameFile(ctx, job); // не платим ИИ за тексты по прежнему файлу
   const settings = getSection(ctx, "platforms");
   const old = new Map(textRows(ctx, v.id).map((r) => [r.platform, r]));
   const req: TextsRequest = {
@@ -142,19 +160,26 @@ async function runJob(ctx: Ctx, job: JobRow): Promise<void> {
   };
   const result = await writeTexts(ctx, models.texts, req);
   const now = iso(ctx.now());
-  const still = getVideo(ctx, v.id);
-  if (!still) return;
-  ctx.db.exec("BEGIN");
+  // Проверка версии и запись — под одной блокировкой: замена файла (служба «веб») встанет либо до, либо после.
+  ctx.db.exec("BEGIN IMMEDIATE");
+  let still: VideoRow | undefined;
   try {
+    still = getVideo(ctx, v.id);
+    if (!still) {
+      ctx.db.exec("COMMIT");
+      return;
+    }
+    assertSameFile(ctx, job);
     const put = ctx.db.prepare(
-      `INSERT INTO video_texts (video_id, platform, language, title, body, signature, hashtags, model, edited_by, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)
+      `INSERT INTO video_texts (video_id, platform, language, title, body, signature, hashtags, model, edited_by, updated_at, file_version)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)
        ON CONFLICT (video_id, platform) DO UPDATE SET language = excluded.language, title = excluded.title, body = excluded.body,
-         signature = excluded.signature, hashtags = excluded.hashtags, model = excluded.model, edited_by = NULL, updated_at = excluded.updated_at`,
+         signature = excluded.signature, hashtags = excluded.hashtags, model = excluded.model, edited_by = NULL, updated_at = excluded.updated_at,
+         file_version = excluded.file_version, accepted_version = NULL`,
     );
     for (const p of req.platforms) {
       const parts = partsFromAi(p.platform, result.posts[p.platform]!, settings[p.platform]);
-      put.run(v.id, p.platform, p.language, parts.title, parts.body, parts.signature, JSON.stringify(parts.hashtags), models.texts, now);
+      put.run(v.id, p.platform, p.language, parts.title, parts.body, parts.signature, JSON.stringify(parts.hashtags), models.texts, now, job.file_version);
     }
     if (!job.platform) {
       // Площадки, которые сняли с Видео, — их тексты больше не нужны.
@@ -198,7 +223,9 @@ async function ensureTranscript(ctx: Ctx, v: VideoTexts, model: string): Promise
       if (fs.statSync(out).size > TRANSCRIBE_MAX_BYTES) throw new TextsError("Видео слишком длинное для расшифровки (звук больше 25 МБ)");
       ({ text, langs } = await transcribe(ctx, out, model));
     }
-    ctx.db.prepare("UPDATE videos SET transcript = ?, transcript_version = ?, transcript_langs = ? WHERE id = ?").run(text, file.version, langs.join(","), v.id);
+    // Файл успели заменить — Расшифровка прежней версии карточке уже не нужна.
+    ctx.db.prepare(`UPDATE videos SET transcript = ?, transcript_version = ?, transcript_langs = ? WHERE id = ?
+      AND ? = (SELECT MAX(version) FROM video_files WHERE video_id = videos.id)`).run(text, file.version, langs.join(","), v.id, file.version);
     return text;
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });

@@ -48,7 +48,10 @@ async function waitFor(d: Deps, what: string, check: () => Promise<boolean>): Pr
 
 export class FacebookAdapter implements PlatformAdapter {
   readonly platform = "facebook" as const;
-  constructor(private d: Deps) {}
+  private d: Deps;
+  constructor(d: Deps) {
+    this.d = d;
+  }
 
   async publish(i: PublishInput): Promise<PublishResult> {
     try {
@@ -123,7 +126,10 @@ export class FacebookAdapter implements PlatformAdapter {
 
 export class InstagramAdapter implements PlatformAdapter {
   readonly platform = "instagram" as const;
-  constructor(private d: Deps) {}
+  private d: Deps;
+  constructor(d: Deps) {
+    this.d = d;
+  }
 
   async publish(i: PublishInput): Promise<PublishResult> {
     try {
@@ -155,7 +161,10 @@ export class InstagramAdapter implements PlatformAdapter {
 
 export class ThreadsAdapter implements PlatformAdapter {
   readonly platform = "threads" as const;
-  constructor(private d: Deps) {}
+  private d: Deps;
+  constructor(d: Deps) {
+    this.d = d;
+  }
 
   async publish(i: PublishInput): Promise<PublishResult> {
     try {

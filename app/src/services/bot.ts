@@ -54,7 +54,10 @@ export class BotPoller {
   private offset = 0;
   private wake: (() => void) | null = null;
 
-  constructor(private ctx: Ctx) {}
+  private ctx: Ctx;
+  constructor(ctx: Ctx) {
+    this.ctx = ctx;
+  }
 
   start(): void {
     void this.loop();

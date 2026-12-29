@@ -108,10 +108,12 @@ export async function makeApp(t: T) {
 
 export class Browser {
   cookies: Record<string, string> = {};
-  constructor(
-    private app: Awaited<ReturnType<typeof makeApp>>,
-    public userAgent = "Mozilla/5.0 (Windows NT 10.0) Chrome/130",
-  ) {}
+  private app: Awaited<ReturnType<typeof makeApp>>;
+  userAgent: string;
+  constructor(app: Awaited<ReturnType<typeof makeApp>>, userAgent = "Mozilla/5.0 (Windows NT 10.0) Chrome/130") {
+    this.app = app;
+    this.userAgent = userAgent;
+  }
 
   async req(method: "GET" | "POST", url: string, body?: unknown) {
     const res = await this.app.inject({
