@@ -3,7 +3,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import type { Platform } from "../../src/domain/types.ts";
 import { icons } from "../icons.tsx";
-import { ApiError, ErrorMsg, api, useApi, useToast, type Person } from "../lib.tsx";
+import { ApiError, ErrorMsg, Loading, Sheet, api, useApi, useToast, type Person } from "../lib.tsx";
 import { Header } from "./shell.tsx";
 
 type Kind = "pl" | "wt" | "ok" | "er";
@@ -104,6 +104,9 @@ export function CalendarScreen({ me, go }: { me: Person; go: (to: string) => voi
       onDragStart={(e) => { e.dataTransfer.setData("text/plain", String(i.id)); e.dataTransfer.effectAllowed = "move"; setDrag(i); }}
       onDragEnd={() => { setDrag(null); setOver(null); }}
       onClick={() => open(i)}
+      tabIndex={i.videoId ? 0 : undefined}
+      role={i.videoId ? "button" : undefined}
+      onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(i); } }}
       title={i.canMove ? "Перетащите в свободный Слот или нажмите, чтобы выбрать время" : undefined}
     >
       <div className="tm num"><span>{i.time}</span><span>{i.label}</span></div>
@@ -168,9 +171,9 @@ export function CalendarScreen({ me, go }: { me: Person; go: (to: string) => voi
         <div className="cal-legend">
           <span><i style={{ background: "rgba(212,245,60,.25)", border: "1px solid rgba(212,245,60,.5)" }} />Запланирована</span>
           <span><i style={{ background: "rgba(255,122,26,.2)", border: "1px solid rgba(255,122,26,.5)" }} />Ждёт Одобрения или подключения</span>
-          <span><i style={{ background: "#1a1a1a", border: "1px solid #333" }} />Вышла</span>
+          <span><i style={{ background: "var(--panel2)", border: "1px solid var(--line2)" }} />Вышла</span>
           <span><i style={{ background: "rgba(255,77,77,.2)", border: "1px solid rgba(255,77,77,.5)" }} />Ошибка</span>
-          <span><i style={{ border: "1px dashed #444" }} />Свободный Слот</span>
+          <span><i style={{ border: "1px dashed var(--field-line)" }} />Свободный Слот</span>
         </div>
       </section>
 
@@ -194,7 +197,7 @@ export function CalendarScreen({ me, go }: { me: Person; go: (to: string) => voi
                 : (
                   <div key={`i-${r.i.id ?? "w"}-${r.i.videoId}-${r.i.platform}-${r.i.at}`} className={`ci ${r.i.kind}`}>
                     <span className="t num">{r.i.time}</span>
-                    <div className="k" onClick={() => r.i.videoId && go(r.i.id === null && me.role === "admin" ? `/approval/${r.i.videoId}` : `/videos/${r.i.videoId}`)}>
+                    <div className="k" role={r.i.videoId ? "link" : undefined} tabIndex={r.i.videoId ? 0 : undefined} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.click(); }} onClick={() => r.i.videoId && go(r.i.id === null && me.role === "admin" ? `/approval/${r.i.videoId}` : `/videos/${r.i.videoId}`)}>
                       <b>{r.i.title}</b>
                       <small>{w.platforms.find((p) => p.id === r.i.platform)?.name}{r.i.label ? ` · ${r.i.label}` : ""}</small>
                     </div>
@@ -222,7 +225,7 @@ function Row({ p, days, cell }: { p: Week["platforms"][number]; days: Day[]; cel
 }
 
 const chev = (dir: "l" | "r") => (
-  <svg viewBox="0 0 24 24"><path d={dir === "l" ? "M15 6l-6 6 6 6" : "M9 6l6 6-6 6"} /></svg>
+  <svg viewBox="0 0 24 24" aria-hidden="true"><path d={dir === "l" ? "M15 6l-6 6 6 6" : "M9 6l6 6-6 6"} /></svg>
 );
 
 /** Шторка «Перенести»: свободные Слоты той же Площадки или своё время. Ничего не выпускает сразу. */
@@ -255,11 +258,8 @@ export function MoveSheet({ id, onClose, onMoved, go }: { id: number; onClose: (
   const cur = o ? new Date(o.at) : null;
 
   return (
-    <>
-      <div className="sheet-bg" onClick={onClose} />
-      <div className="sheet move" role="dialog" aria-label="Перенести Публикацию">
-        <div className="grip" />
-        {!o && !err && <div className="small" style={{ color: "var(--dim)" }}>Загружаю свободные Слоты…</div>}
+    <Sheet label="Перенести Публикацию" className="move" onClose={onClose}>
+        {!o && !err && <Loading lines={3} />}
         {o && (
           <>
             <h3>Перенести «{o.title}» · {o.platformName}</h3>
@@ -270,8 +270,8 @@ export function MoveSheet({ id, onClose, onMoved, go }: { id: number; onClose: (
             <div className="mslots">
               {o.slots.length === 0 && <div className="empty">Свободных Слотов на 2 недели нет — выберите своё время ниже</div>}
               {o.slots.map((s) => (
-                <button key={s.at} type="button" className={`mslot${!custom && pick === s.at ? " on" : ""}`} onClick={() => { setCustom(""); setPick(s.at); }}>
-                  <span>{dayName(s.key)}</span><span className="num">{s.time}{!custom && pick === s.at ? " ✓" : ""}</span>
+                <button key={s.at} type="button" aria-pressed={!custom && pick === s.at} className={`mslot${!custom && pick === s.at ? " on" : ""}`} onClick={() => { setCustom(""); setPick(s.at); }}>
+                  <span>{dayName(s.key)}</span><span className="num">{s.time}{!custom && pick === s.at && <> {icons.check}</>}</span>
                 </button>
               ))}
             </div>
@@ -286,7 +286,6 @@ export function MoveSheet({ id, onClose, onMoved, go }: { id: number; onClose: (
           <button className="btn" onClick={onClose}>Отмена</button>
           <button className="btn p" disabled={!target || busy || !o?.canMove} onClick={submit}>{icons.calendar}Перенести</button>
         </div>
-      </div>
-    </>
+    </Sheet>
   );
 }

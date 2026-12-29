@@ -5,7 +5,8 @@ import { fmtDay, plural } from "../../src/domain/notes.ts";
 import { MEDIAN_MIN, fmtNum, fmtPct, fmtRatio, periodLabel, previousPeriod, reportPath, type Cell, type PlatformRow, type ReportKind, type Review } from "../../src/domain/report.ts";
 import { PLATFORM_ABBR, PLATFORM_NAMES } from "../../src/domain/settings.ts";
 import type { ArchiveItem, DayPoint, PostNumbers, ReportView } from "../../src/services/reports.ts";
-import { ApiError, ErrorMsg, Link, Seg, Thumb, api, fmtTime } from "../lib.tsx";
+import { icons } from "../icons.tsx";
+import { ApiError, ErrorMsg, Link, Loading, Seg, Thumb, api, fmtTime } from "../lib.tsx";
 import { Header } from "./shell.tsx";
 
 type Go = (to: string) => void;
@@ -44,7 +45,7 @@ export function ReportsScreen({ path, go }: { path: string; go: Go }) {
   const label = d && periodLabel(d.kind, d, d.today);
   const step = (to: string | null | undefined, aria: string, icon: string) => (
     <button className="btn ic" aria-label={aria} disabled={!to} onClick={() => to && go(reportPath(kind, to))}>
-      <svg viewBox="0 0 24 24"><path d={icon} /></svg>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d={icon} /></svg>
     </button>
   );
   return (
@@ -58,7 +59,7 @@ export function ReportsScreen({ path, go }: { path: string; go: Go }) {
         </div>
       </Header>
       <ErrorMsg error={error} />
-      {!d && !error && <div className="dim">Загрузка…</div>}
+      {!d && !error && <Loading card lines={6} />}
       {d && <div className="rp-body" aria-busy={busy} style={busy ? { opacity: 0.55 } : undefined}><Report key={`${d.kind}:${d.from}`} d={d} go={go} /></div>}
       <Archive go={go} current={d?.issuedAt ? `${d.kind}:${d.from}` : null} today={d?.today ?? null} />
     </main>
@@ -72,7 +73,7 @@ function Report({ d, go }: { d: ReportView; go: Go }) {
     <>
       {d.pending && (
         <div className="msg warn">
-          ⏳ Данные неполные{late.length ? `: ${late.length > 1 && late.length === d.rows.length ? "по всем Площадкам" : late.join(", ")}` : ": ещё нет просмотров Публикаций на 2-е сутки"}.
+          {icons.clock} Данные неполные{late.length ? `: ${late.length > 1 && late.length === d.rows.length ? "по всем Площадкам" : late.join(", ")}` : ": ещё нет просмотров Публикаций на 2-е сутки"}.
           {" "}{d.running ? "Период ещё не закончился." : "Досчитаем сами, когда цифры придут."}
         </div>
       )}
@@ -236,7 +237,7 @@ function Focus({ d, go }: { d: ReportView; go: Go }) {
   const list = d.focus.ids.map((id) => d.posts.find((p) => p.publicationId === id)).filter((p) => !!p);
   return (
     <div className="card">
-      <div className="lbl"><i className="o" />{d.focus.viral ? `🚀 Залетело${list.length > 1 ? ` · ${list.length}` : ""}` : "🏆 Лучшая за период"}</div>
+      <div className="lbl"><i className="o" />{d.focus.viral ? `Залетело${list.length > 1 ? ` · ${list.length}` : ""}` : "Лучшая за период"}</div>
       {!list.length && (
         <div className="sub" style={{ marginTop: 16 }}>
           {!d.posts.length ? `Публикаций за ${d.kind === "weekly" ? "эту" : "этот"} ${PERIOD_WORD[d.kind]} не было.`
@@ -275,7 +276,7 @@ function Growth({ r }: { r: PlatformRow }) {
   return <><span className={r.gained.v ? "up" : ""}>{r.gained.v === null ? "—" : `+${fmtNum(r.gained.v)}`}</span> / <span className={r.lost.v ? "dn" : ""}>{r.lost.v === null ? "—" : `−${fmtNum(r.lost.v)}`}</span></>;
 }
 const Val = ({ c, f = fmtNum, wait }: { c: Cell; f?: (v: Num) => string; wait?: boolean }) => (
-  <>{c.v === null && wait ? <span title="Цифры ещё не пришли">⏳</span> : f(c.v)}{c.pct !== null && <small><Pct c={c} unit={f === secs ? " с" : ""} /></small>}</>
+  <>{c.v === null && wait ? <span title="Цифры ещё не пришли">{icons.clock}<span className="vh">Цифры ещё не пришли</span></span> : f(c.v)}{c.pct !== null && <small><Pct c={c} unit={f === secs ? " с" : ""} /></small>}</>
 );
 
 function Platforms({ d }: { d: ReportView }) {
@@ -298,7 +299,7 @@ function Platforms({ d }: { d: ReportView }) {
     ["Средний досмотр", <span title="Ролики на Площадках разной длины, общий досмотр не считаем">—</span>],
     ["Публикаций", fmtNum(t.posts.v)],
   ];
-  const name = (r: PlatformRow) => <div className="pn"><span className="ico">{PLATFORM_ABBR[r.platform]}</span>{PLATFORM_NAMES[r.platform]}{r.pending && <span title="Данные неполные">⏳</span>}</div>;
+  const name = (r: PlatformRow) => <div className="pn"><span className="ico">{PLATFORM_ABBR[r.platform]}</span>{PLATFORM_NAMES[r.platform]}{r.pending && <span className="dim" title="Данные неполные">{icons.clock}<span className="vh">Данные неполные</span></span>}</div>;
   if (!d.rows.length) return null;
   return (
     <section className="card">
@@ -345,7 +346,7 @@ function Posts({ d, go }: { d: ReportView; go: Go }) {
     return (typeof x === "string" ? x.localeCompare(y as string, "ru") : x - (y as number)) * (sort.desc ? -1 : 1);
   });
   const by = (id: string) => setSort((s) => (s.id === id ? { id, desc: !s.desc } : { id, desc: !["title", "platform"].includes(id) }));
-  const badge = (p: Post) => p.viral && <span className="badge num">🚀 {fmtRatio(p.ratio!)}</span>;
+  const badge = (p: Post) => p.viral && <span className="badge num wic" title="Залетело">{icons.rocket}{fmtRatio(p.ratio!)}</span>;
   const taken = d.posts.map((p) => p.numbers?.takenOn).filter((x) => !!x).sort().at(-1);
   return (
     <section className="card">
@@ -414,7 +415,7 @@ function Archive({ go, current, today }: { go: Go; current: string | null; today
         {data?.items.map((a) => (
           <Link key={a.id} to={reportPath(a.kind, a.from)} go={go} className={`ar${current === `${a.kind}:${a.from}` ? " on" : ""}`}>
             <span className={`tg-k ${a.kind}`}>{KIND_LABEL[a.kind]}</span>
-            <b className="num">{periodLabel(a.kind, a, today ?? a.issuedAt.slice(0, 10))}{a.pending ? " ⏳" : ""}</b>
+            <b className="num">{periodLabel(a.kind, a, today ?? a.issuedAt.slice(0, 10))}{a.pending && <span title="Данные неполные"> {icons.clock}</span>}</b>
             <span className="num dim">{fmtTime(a.issuedAt)}</span>
           </Link>
         ))}
@@ -438,7 +439,7 @@ export function PubNumbers({ n }: { n: PostNumbers & { hit: { ratio: number; rev
       <div className="sub">Сняты {fmtDay(n.takenOn)}.</div>
       {n.hit && (
         <div className="hit">
-          <b>🚀 Залетело <span className="num">{fmtRatio(n.hit.ratio)}</span> к обычному</b>
+          <b>{icons.rocket} Залетело <span className="num">{fmtRatio(n.hit.ratio)}</span> к обычному</b>
           {n.hit.review ? <ReviewText r={n.hit.review} /> : <div className="sub">Разбор ИИ появится вместе с Отчётом.</div>}
         </div>
       )}

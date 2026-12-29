@@ -1,7 +1,7 @@
 // Блок «Сервер», «Мои входы», Журнал действий.
 import { Fragment, useCallback, useEffect, useState, type ReactNode } from "react";
 import { icons } from "../icons.tsx";
-import { ApiError, ErrorMsg, api, fmtTime, useApi, useToast, type Person } from "../lib.tsx";
+import { ApiError, ErrorMsg, Loading, api, fmtTime, useApi, useToast, type Person } from "../lib.tsx";
 import { Toggle } from "./settings.tsx";
 import { Header } from "./shell.tsx";
 
@@ -65,15 +65,15 @@ type NoteList = { items: Note[]; more: boolean; unread: number; botUsername: str
 type NoteFilter = "all" | "unread" | "need";
 
 const NOTE_ICON: Record<string, ReactNode> = {
-  clock: <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>,
-  error: <svg viewBox="0 0 24 24"><path d="M12 8v5M12 16h.01" /><circle cx="12" cy="12" r="9" /></svg>,
-  warn: <svg viewBox="0 0 24 24"><path d="M12 9v4M12 17h.01M10.3 3.9L2 18a2 2 0 001.7 3h16.6a2 2 0 001.7-3L13.7 3.9a2 2 0 00-3.4 0z" /></svg>,
-  done: <svg viewBox="0 0 24 24"><path d="M5 12l5 5L20 7" /></svg>,
-  lock: <svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V7a4 4 0 018 0v4" /></svg>,
-  text: <svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10" /></svg>,
-  plug: <svg viewBox="0 0 24 24"><path d="M9 2v6M15 2v6M6 8h12v4a6 6 0 01-12 0zM12 18v4" /></svg>,
-  server: <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="7" rx="1" /><rect x="3" y="13" width="18" height="7" rx="1" /><path d="M7 7.5h.01M7 16.5h.01" /></svg>,
-  x: <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M9 9l6 6M15 9l-6 6" /></svg>,
+  clock: <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>,
+  error: <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8v5M12 16h.01" /><circle cx="12" cy="12" r="9" /></svg>,
+  warn: <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 9v4M12 17h.01M10.3 3.9L2 18a2 2 0 001.7 3h16.6a2 2 0 001.7-3L13.7 3.9a2 2 0 00-3.4 0z" /></svg>,
+  done: <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5L20 7" /></svg>,
+  lock: <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V7a4 4 0 018 0v4" /></svg>,
+  text: <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10" /></svg>,
+  plug: <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 2v6M15 2v6M6 8h12v4a6 6 0 01-12 0zM12 18v4" /></svg>,
+  server: <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="7" rx="1" /><rect x="3" y="13" width="18" height="7" rx="1" /><path d="M7 7.5h.01M7 16.5h.01" /></svg>,
+  x: <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M9 9l6 6M15 9l-6 6" /></svg>,
 };
 
 function noteIcon(kind: string): ReactNode {
@@ -174,21 +174,21 @@ export function Notifications({ me, go, onChanged }: { me: Person; go: (to: stri
       <Header title="Уведомления" sub="В панели — все события. В Telegram — только отмеченные справа.">
         <div className="seg">
           {([["all", "Все"], ["unread", "Непрочитанные"], ["need", "Нужно действие"]] as [NoteFilter, string][]).map(([v, label]) => (
-            <button key={v} type="button" className={v === filter ? "on" : ""} onClick={() => setFilter(v)}>
+            <button key={v} type="button" aria-pressed={v === filter} className={v === filter ? "on" : ""} onClick={() => setFilter(v)}>
               {label}
               {v === "unread" && <em className="num">{data?.unread ?? 0}</em>}
             </button>
           ))}
         </div>
         <button className="btn gh" disabled={!data?.unread || busy === "all"} onClick={readAll}>
-          <svg viewBox="0 0 24 24"><path d="M2 12l5 5L18 6M12 17l10-11" /></svg>Прочитать все
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12l5 5L18 6M12 17l10-11" /></svg>Прочитать все
         </button>
       </Header>
 
       <div className="nt-layout">
         <section className="card nt-list">
           <ErrorMsg error={error} />
-          {!data && !error && <div className="dim">Загрузка…</div>}
+          {!data && !error && <Loading lines={6} />}
           {data && items.length === 0 && <div className="dim">{empty}</div>}
           {items.map((n) => {
             const day = dayTitle(n.at);
@@ -204,7 +204,7 @@ export function Notifications({ me, go, onChanged }: { me: Person; go: (to: stri
                     {n.body && <p><Linked text={n.body} /></p>}
                     {(n.telegram || n.authorToo) && (
                       <div className="meta">
-                        {n.telegram && <span className="tgm"><svg viewBox="0 0 24 24"><path d="M21 4L3 11l6 2 2 6 3-4 5 4z" /></svg>отправлено в Telegram</span>}
+                        {n.telegram && <span className="tgm"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 4L3 11l6 2 2 6 3-4 5 4z" /></svg>отправлено в Telegram</span>}
                         {n.authorToo && <span>· автору тоже</span>}
                       </div>
                     )}
@@ -220,6 +220,7 @@ export function Notifications({ me, go, onChanged }: { me: Person; go: (to: stri
                     )}
                   </div>
                   <time className="num" dateTime={n.at} title={fmtTime(n.at)}>{clock(n.at)}</time>
+                  {n.unread && <button type="button" className="nt-read" title="Отметить прочитанным" aria-label={`Отметить прочитанным: ${n.title}`} />}
                 </div>
               </Fragment>
             );
@@ -256,7 +257,7 @@ function TelegramSide({ me, botUsername }: { me: Person; botUsername: string | n
       <div className="lbl"><i />Присылать в Telegram</div>
       {data && (
         <div className={`nt-bot${linked ? "" : " off"}`}>
-          <svg viewBox="0 0 24 24"><path d="M21 4L3 11l6 2 2 6 3-4 5 4z" /></svg>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 4L3 11l6 2 2 6 3-4 5 4z" /></svg>
           <div>
             <b>{linked ? "Бот подключён" : "Telegram не привязан"}</b>
             <small>{linked ? `${botUsername ? `@${botUsername} · ` : ""}личный чат` : "сообщения бота приходить не будут"}</small>

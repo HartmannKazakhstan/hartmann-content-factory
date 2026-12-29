@@ -4,7 +4,8 @@ import { HIT_COUNT, hitPath, scenariosWord } from "../../src/domain/hits.ts";
 import { fmtNum, fmtRatio } from "../../src/domain/report.ts";
 import { plural } from "../../src/domain/notes.ts";
 import type { HitCard, HitView } from "../../src/services/hit-scenarios.ts";
-import { ErrorMsg, Link, Thumb, api, useApi, useToast } from "../lib.tsx";
+import { icons } from "../icons.tsx";
+import { ErrorMsg, Link, Loading, Thumb, api, useApi, useToast } from "../lib.tsx";
 import { IdeasTabs, ScenarioCard, errText } from "./ideas.tsx";
 import { ReviewText } from "./reports.tsx";
 
@@ -47,7 +48,7 @@ export function HitsScreen({ path, go }: { path: string; go: Go }) {
                 <Marks h={h} />
                 <div className="nx-m">
                   <span>{h.foundOn}</span>
-                  {h.writing ? <span className="nx-in l">пишутся Сценарии…</span> : <span>🎬 {h.scenarios}</span>}
+                  {h.writing ? <span className="nx-in l">пишутся Сценарии…</span> : <span className="wic" title="Сценариев">{icons.film}{h.scenarios}<span className="vh">Сценариев</span></span>}
                 </div>
               </div>
             </button>
@@ -70,8 +71,8 @@ export function HitsScreen({ path, go }: { path: string; go: Go }) {
 function Marks({ h }: { h: HitCard }) {
   return (
     <div className="hit-marks">
-      {h.viral && <span className="badge num">🚀 Залетело{h.viral.ratio === null ? "" : ` ${fmtRatio(h.viral.ratio)}`} · {h.viral.platformName}</span>}
-      {h.weeks.map((w) => <span key={w.label} className="tag">🏆 Лучшее за {w.label}</span>)}
+      {h.viral && <span className="badge num wic">{icons.rocket}Залетело{h.viral.ratio === null ? "" : ` ${fmtRatio(h.viral.ratio)}`} · {h.viral.platformName}</span>}
+      {h.weeks.map((w) => <span key={w.label} className="tag wic">{icons.trophy}Лучшее за {w.label}</span>)}
       {h.weeks.some((w) => w.below) && <span className="tag or">порог не пройден</span>}
     </div>
   );
@@ -105,7 +106,7 @@ function HitDetail({ id, go, onChanged, show }: { id: number; go: Go; onChanged:
 
   const back = <button type="button" className="btn sm ghost nx-back" onClick={() => go(hitPath())} style={{ marginBottom: 10 }}>← Все хиты</button>;
   if (error) return <div className="card">{back}<ErrorMsg error={error} /></div>;
-  if (!h) return <div className="card dim">Загрузка…</div>;
+  if (!h) return <Loading card />;
 
   return (
     <>

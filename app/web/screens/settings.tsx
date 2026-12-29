@@ -36,7 +36,7 @@ import {
 } from "../../src/domain/settings.ts";
 import { PLATFORMS, type Platform } from "../../src/domain/types.ts";
 import { icons } from "../icons.tsx";
-import { ApiError, ErrorMsg, Link, Seg, api, fmtTime, useApi, useToast } from "../lib.tsx";
+import { ApiError, ErrorMsg, Link, Loading, Seg, api, fmtTime, useApi, useToast } from "../lib.tsx";
 import type { StatsView } from "../../src/services/stats.ts";
 import type { BackupView } from "../../src/services/backup.ts";
 import { People } from "./admin.tsx";
@@ -161,7 +161,7 @@ export function Settings({ path, go }: { path: string; go: (to: string) => void 
           {draft && sec === "ideas" && <Ideas value={draft.ideas} set={(fn) => set("ideas", fn)} go={go} />}
           {draft && sec === "models" && <Models value={draft.models} set={(fn) => set("models", fn)} claude={data?.claude} />}
           {draft && data && sec === "storage" && <Storage value={draft.storage} set={(fn) => set("storage", fn)} admins={data.admins} disk={data.disk} backup={data.backup} />}
-          {!data && !error && sec !== "ops" && sec !== "notify" && <div className="dim">Загрузка…</div>}
+          {!data && !error && sec !== "ops" && sec !== "notify" && <Loading card />}
 
           {dirty && (
             <div className="savebar">
@@ -194,7 +194,7 @@ export function Toggle({ on, onChange, label }: { on: boolean; onChange: (v: boo
 
 function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
   return (
-    <div className="field">
+    <div className="field" role="group" aria-label={label}>
       <label>{label}{hint && <em>{hint}</em>}</label>
       {children}
     </div>
@@ -240,7 +240,7 @@ function Slots({ value, onChange }: { value: string[]; onChange: (v: string[]) =
           <button type="button" aria-label="Отмена" onClick={() => setAdding(null)}>×</button>
         </span>
       )}
-      {value.length === 0 && adding === null && <span className="dim" style={{ alignSelf: "center", fontSize: 12 }}>нет Слотов — выходит сразу</span>}
+      {value.length === 0 && adding === null && <span className="dim" style={{ alignSelf: "center", fontSize: "var(--fs-sm)" }}>нет Слотов — выходит сразу</span>}
     </div>
   );
 }
@@ -284,7 +284,7 @@ function Connection({ platform, c, onChanged }: { platform: Platform; c: Conn | 
   const [choose, setChoose] = useState<{ id: string; name: string }[] | null>(null);
   const [confirmOff, setConfirmOff] = useState(false);
   useEffect(() => { setErr(null); setChoose(null); setConfirmOff(false); }, [platform]);
-  if (!c) return <div className="conn"><div className="k"><span>Загрузка…</span></div></div>;
+  if (!c) return <div className="conn"><div className="k"><Loading lines={2} /></div></div>;
 
   const connect = async (body: object = {}) => {
     setBusy(true);
@@ -514,7 +514,7 @@ function Nights({ stats }: { stats: StatsView }) {
           </tbody>
         </table>
       </div>
-      {problems.map((p) => <div key={p} className="desc">⚠️ {p}</div>)}
+      {problems.map((p) => <div key={p} className="desc">{icons.warn} {p}</div>)}
     </>
   );
 }
@@ -825,7 +825,7 @@ export function MyNotify() {
       <div style={{ marginTop: 12 }}>
         {data?.events.map((e) => (
           <Row key={e.id} title={e.label} hint={e.hint || undefined}>
-            <span className="dim" style={{ fontSize: 12 }}>Telegram</span>
+            <span className="dim" style={{ fontSize: "var(--fs-sm)" }}>Telegram</span>
             <Toggle label={`${e.label}: Telegram`} on={e.telegram} onChange={(on) => toggle(e.id, on, e.label)} />
           </Row>
         ))}

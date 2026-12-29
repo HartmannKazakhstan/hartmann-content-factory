@@ -4,7 +4,8 @@ import { TOPIC_WARNING, digestPath, shortNum, videoTitle } from "../../src/domai
 import { plural, usd } from "../../src/domain/notes.ts";
 import type { DigestArchive, DigestView } from "../../src/services/digests.ts";
 import type { IdeasList } from "../../src/services/ideas.ts";
-import { ErrorMsg, Link, Seg, api, fmtTime, useApi, useToast } from "../lib.tsx";
+import { icons } from "../icons.tsx";
+import { ErrorMsg, Link, Loading, Seg, api, fmtTime, useApi, useToast } from "../lib.tsx";
 import { IdeasTabs, ScenarioCard, errText } from "./ideas.tsx";
 
 type Go = (to: string) => void;
@@ -57,7 +58,7 @@ export function DigestsScreen({ path, go }: { path: string; go: Go }) {
         <IdeasTabs on="digests" admin go={go} />
       </header>
       <ErrorMsg error={error ?? err} />
-      {!data && !error && <div className="card dim">Загрузка…</div>}
+      {!data && !error && <Loading card />}
 
       {data && (
         <div className="dg-head">
@@ -98,7 +99,7 @@ export function DigestsScreen({ path, go }: { path: string; go: Go }) {
 
           <section>
             <div className="head-row">
-              <div className="lbl"><i />🎬 Идеи для нас</div>
+              <div className="lbl"><i />Идеи для нас</div>
               <span className="sp" />
               {d.topics.some((t) => t.videos.length > 0) && <button type="button" className="btn ai sm" disabled={writing || ask === "more"} onClick={() => setAsk("more")}>Ещё идеи</button>}
             </div>
@@ -122,7 +123,7 @@ export function DigestsScreen({ path, go }: { path: string; go: Go }) {
           </section>
 
           <section className="card">
-            <div className="lbl"><i className="o" />🔥 Выстрелило по Темам</div>
+            <div className="lbl"><i className="o" />Выстрелило по Темам</div>
             {d.topics.map((t) => (
               <div key={t.name} className="dg-topic">
                 <div className="dg-th"><b>{t.name}</b>{t.videos.length > 0 && <span>{videosWord(t.videos.length)}</span>}</div>
@@ -210,9 +211,9 @@ function VideoCard({ v }: { v: Video }) {
       <div style={{ minWidth: 0 }}>
         <b>{videoTitle(v, 110)}</b>
         <div className="au">{v.author} · {fmtTime(v.publishedAt).replace(/ \d\d:\d\d$/, "")} · {Math.round(v.durationSec)} с</div>
-        <div className="nums num"><span>{shortNum(v.views)} 👁</span><em>{shortNum(v.viewsPerDay)}/сут</em></div>
+        <div className="nums num"><span className="wic" title="Просмотры">{icons.eye}{shortNum(v.views)}</span><em>{shortNum(v.viewsPerDay)}/сут</em></div>
         {v.reasons.length ? <ul>{v.reasons.map((r) => <li key={r}>{r}</li>)}</ul> : <div className="au">Разбора ИИ нет</div>}
-        <a className="dg-link" href={v.url} target="_blank" rel="noreferrer noopener">Открыть ↗</a>
+        <a className="dg-link" href={v.url} target="_blank" rel="noreferrer noopener">Открыть {icons.external}</a>
         {v.transcript ? <details><summary>Расшифровка</summary><p>{v.transcript}</p></details> : <div className="au">Без расшифровки{v.transcriptNote ? `: ${v.transcriptNote}` : ""}</div>}
       </div>
     </div>
@@ -256,7 +257,7 @@ export function AllIdeasScreen({ go }: { go: Go }) {
         {data && <span className="dim">{ideasWord(data.total)}</span>}
       </div>
       <ErrorMsg error={error ?? err} />
-      {!data && !error && <div className="card dim">Загрузка…</div>}
+      {!data && !error && <Loading card />}
       {data && !data.items.length && <div className="nx-none" style={{ marginTop: 0 }}>{status || source ? "С таким фильтром идей нет." : "Идей пока нет. Они появятся из Заметок, Подборок и Наших хитов."}</div>}
       {!!data?.items.length && (
         <div className="nx-ideas" style={{ marginTop: 0 }}>

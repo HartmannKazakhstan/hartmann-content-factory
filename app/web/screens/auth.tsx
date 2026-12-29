@@ -9,7 +9,7 @@ function AuthCard({ title, sub, children }: { title: string; sub?: string; child
         <div className="head">
           <div className="logo" style={{ margin: 0 }}>HK</div>
           <div>
-            <h1 style={{ fontSize: 18 }}>{title}</h1>
+            <h1 style={{ fontSize: "var(--fs-xl)" }}>{title}</h1>
             {sub && <div className="sub">{sub}</div>}
           </div>
         </div>

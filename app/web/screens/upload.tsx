@@ -62,7 +62,7 @@ export function ChoiceForm({ value: c, onChange, enabled, size, maxMb, noComment
           ))}
         </div>
         {big.map((p) => (
-          <div key={p} className="warnline">⚠ {PLATFORM_NAMES[p]} принимает файлы до {fmtSize((maxMb[p] ?? 0) * MB)} — Площадка снята.</div>
+          <div key={p} className="warnline">{icons.warn} {PLATFORM_NAMES[p]} принимает файлы до {fmtSize((maxMb[p] ?? 0) * MB)} — Площадка снята.</div>
         ))}
         {enabled.length < PLATFORMS.length && <div className="sub" style={{ marginTop: 0 }}>Выключенные в Настройках Площадки не показаны.</div>}
       </div>
@@ -285,7 +285,7 @@ export function Upload({ go, replaceId }: { go: (to: string) => void; replaceId?
 
   return (
     <main className="upload">
-      <Link to={replaceId ? `/videos/${replaceId}` : "/"} go={go} className="crumb"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6" /></svg>{replaceId ? "Карточка Видео" : "Все Видео"}</Link>
+      <Link to={replaceId ? `/videos/${replaceId}` : "/"} go={go} className="crumb"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg>{replaceId ? "Карточка Видео" : "Все Видео"}</Link>
       <Header title={replaceId ? "Заменить файл" : "Новое Видео"}
         sub={replaceId ? "Новый файл станет текущей версией, прежний останется в истории." : `Файл до ${data?.maxUploadMb ?? 2000} МБ, MP4 или MOV — как есть, без обработки. Дальше всё как у Видео из бота.`} />
       <ErrorMsg error={error} />
@@ -321,7 +321,7 @@ export function Upload({ go, replaceId }: { go: (to: string) => void; replaceId?
           </div>
         )}
         {(file && phase !== "done" && phase !== "failed") || !file ? (
-          <div className="hint">⚠ Не блокируйте экран и не закрывайте вкладку, пока идёт загрузка. Если связь пропадёт — продолжим с того же места; после перезагрузки страницы выберите тот же файл.</div>
+          <div className="hint">{icons.warn}Не блокируйте экран и не закрывайте вкладку, пока идёт загрузка. Если связь пропадёт — продолжим с того же места; после перезагрузки страницы выберите тот же файл.</div>
         ) : null}
         <ErrorMsg error={err} />
       </section>

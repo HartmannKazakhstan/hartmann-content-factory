@@ -1,7 +1,8 @@
 // Идеи → Заметки (тикет 46) по образцу prototypes/design/notes-dark.html. «Наши хиты» — hits.tsx, «Подборки» и «Все идеи» — digests.tsx.
 import { useEffect, useRef, useState } from "react";
 import { digestPath } from "../../src/domain/digest-ideas.ts";
-import { ApiError, ErrorMsg, Link, Thumb, api, useApi, useToast, type Person, type ThumbInfo } from "../lib.tsx";
+import { icons } from "../icons.tsx";
+import { ApiError, ErrorMsg, Link, Loading, Thumb, api, useApi, useToast, type Person, type ThumbInfo } from "../lib.tsx";
 
 type Card = {
   id: number;
@@ -62,7 +63,7 @@ function dayWords(day: string): string {
 }
 
 const Mic = () => (
-  <svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></svg>
+  <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></svg>
 );
 
 type IdeasTab = "notes" | "digests" | "hits" | "all";
@@ -122,10 +123,10 @@ export function IdeasScreen({ me, path, go }: { me: Person; path: string; go: (t
           />
           <div className="head-row">
             <div className="seg">
-              <button type="button" className={tab === "ahead" ? "on" : ""} onClick={() => setTab("ahead")}>
+              <button type="button" aria-pressed={tab === "ahead"} className={tab === "ahead" ? "on" : ""} onClick={() => setTab("ahead")}>
                 Впереди{list.data && tab === "ahead" ? <em>{list.data.ahead}</em> : null}
               </button>
-              <button type="button" className={tab === "archive" ? "on" : ""} onClick={() => setTab("archive")}>Архив</button>
+              <button type="button" aria-pressed={tab === "archive"} className={tab === "archive" ? "on" : ""} onClick={() => setTab("archive")}>Архив</button>
             </div>
           </div>
           <ErrorMsg error={list.error} />
@@ -167,8 +168,8 @@ function NoteList({ items, sel, go, archive }: { items: ListItem[]; sel: number 
                 <div className="nx-m">
                   <span className={`nx-in ${untilTone(n)}`}>{n.until}</span>
                   <span>{n.author}</span>
-                  {n.writing ? <span className="nx-in l">пишутся Сценарии…</span> : <span>🎬 {n.scenarios}</span>}
-                  <span>📹 {n.videos}</span>
+                  {n.writing ? <span className="nx-in l">пишутся Сценарии…</span> : <span className="wic" title="Сценариев">{icons.film}{n.scenarios}<span className="vh">Сценариев</span></span>}
+                  <span className="wic" title="Видео">{icons.camera}{n.videos}<span className="vh">Видео</span></span>
                   {n.language === "kz" && <span className="tag">KZ</span>}
                   {archive && <span className="nx-in d">{n.keepUntil ? `удалится ${n.keepUntil}` : "хранится всегда"}</span>}
                 </div>
@@ -389,7 +390,7 @@ function NoteDetail({ id, go, onChanged, show }: { id: number; go: (to: string) 
   };
 
   if (error) return <div className="card"><ErrorMsg error={error} /></div>;
-  if (!n) return <div className="card dim">Загрузка…</div>;
+  if (!n) return <Loading card />;
   const visible = n.scenarioList;
 
   return (
@@ -418,7 +419,7 @@ function NoteDetail({ id, go, onChanged, show }: { id: number; go: (to: string) 
                   if (await call(`/notes/${n.id}/delete`, {}, "Заметка удалена")) go("/ideas");
                 }}
               >
-                ✕
+                {icons.trash}
               </button>
             </div>
           )}
@@ -442,7 +443,7 @@ function NoteDetail({ id, go, onChanged, show }: { id: number; go: (to: string) 
           </div>
         )}
         <div className="nx-facts">
-          <div><small>Событие</small><b>{n.weekday}, {n.dayLabel}</b><span className={`nx-in ${untilTone(n)}`} style={{ fontSize: 11.5 }}>{n.until}</span></div>
+          <div><small>Событие</small><b>{n.weekday}, {n.dayLabel}</b><span className={`nx-in ${untilTone(n)}`} style={{ fontSize: "var(--fs-sm)" }}>{n.until}</span></div>
           <div>
             <small>Напомнить за</small>
             {n.can.edit && n.status === "ahead" ? (
@@ -454,9 +455,9 @@ function NoteDetail({ id, go, onChanged, show }: { id: number; go: (to: string) 
             ) : (
               <b className="num">{n.remindDays}</b>
             )}
-            <span className="dim" style={{ fontSize: 11.5 }}>дн. в 10:00 · {n.remindOn}{n.remindPassed && n.status === "ahead" ? " — уже" : ""}</span>
+            <span className="dim" style={{ fontSize: "var(--fs-sm)" }}>дн. в 10:00 · {n.remindOn}{n.remindPassed && n.status === "ahead" ? " — уже" : ""}</span>
           </div>
-          <div><small>Автор</small><b>{n.author}</b>{n.voice && <span className="dim" style={{ fontSize: 11.5 }}>голосом</span>}</div>
+          <div><small>Автор</small><b>{n.author}</b>{n.voice && <span className="dim" style={{ fontSize: "var(--fs-sm)" }}>голосом</span>}</div>
           <div><small>Язык</small><b>{n.language === "kz" ? "Казахский" : "Русский"}</b></div>
         </div>
         {n.stale && n.can.edit && (

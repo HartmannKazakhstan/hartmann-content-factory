@@ -1,5 +1,5 @@
 // Запросы к API, маленький роутер, общие кусочки интерфейса.
-import { useCallback, useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 
 export type Person = { id: number; name: string; role: "admin" | "operator"; login: string | null; publishMode: string };
 
@@ -62,13 +62,14 @@ export function usePath(): [string, (to: string) => void] {
   return [path, go];
 }
 
-export function Link({ to, go, className, children, title }: { to: string; go: (to: string) => void; className?: string; children: ReactNode; title?: string }) {
+export function Link({ to, go, className, children, title, label, current }: { to: string; go: (to: string) => void; className?: string; children: ReactNode; title?: string; label?: string; current?: boolean }) {
   return (
     <a
       href={to}
       className={className}
-      data-tip={title}
-      aria-label={title}
+      title={title}
+      aria-label={label}
+      aria-current={current ? "page" : undefined}
       onClick={(e) => {
         if (e.metaKey || e.ctrlKey) return;
         e.preventDefault();
@@ -104,7 +105,7 @@ export function Seg<T extends string>({ value, options, onChange }: { value: T; 
   return (
     <div className="seg">
       {options.map(([v, label]) => (
-        <button key={v} type="button" className={v === value ? "on" : ""} onClick={() => v !== value && onChange(v)}>
+        <button key={v} type="button" aria-pressed={v === value} className={v === value ? "on" : ""} onClick={() => v !== value && onChange(v)}>
           {label}
         </button>
       ))}
@@ -120,11 +121,51 @@ export function useToast(): [ReactNode, (msg: string) => void] {
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => setMsg(null), 3500);
   }, []);
-  return [msg ? <div className="toast">{msg}</div> : null, show];
+  // Обёртка живёт на экране всегда: иначе программа чтения экрана не заметит появившийся текст.
+  return [<div role="status">{msg && <div className="toast">{msg}</div>}</div>, show];
 }
 
 export function ErrorMsg({ error }: { error: string | null }) {
-  return error ? <div className="msg err">{error}</div> : null;
+  return error ? <div className="msg err" role="alert">{error}</div> : null;
+}
+
+/** Пока данные едут: серые полосы вместо пустого места. */
+export function Loading({ lines = 4, card = false }: { lines?: number; card?: boolean }) {
+  return (
+    <div className={card ? "card skel" : "skel"} role="status">
+      <span className="vh">Загрузка…</span>
+      {Array.from({ length: lines }, (_, i) => <span key={i} aria-hidden="true" />)}
+    </div>
+  );
+}
+
+/** Шторка снизу: Tab не уходит под неё, Escape и клик мимо закрывают, фокус возвращается на кнопку, которая её открыла. */
+export function Sheet({ label, className = "", onClose, children }: { label: string; className?: string; onClose: () => void; children: ReactNode }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current!;
+    const opener = document.activeElement as HTMLElement | null;
+    el.showModal();
+    return () => {
+      el.close();
+      if (opener?.isConnected) opener.focus({ preventScroll: true });
+    };
+  }, []);
+  return (
+    <dialog
+      ref={ref}
+      className={`sheet ${className}`}
+      aria-label={label}
+      onCancel={(e) => { e.preventDefault(); onClose(); }}
+      onClick={(e) => {
+        const r = e.currentTarget.getBoundingClientRect();
+        if (e.target === e.currentTarget && (e.clientY < r.top || e.clientY > r.bottom || e.clientX < r.left || e.clientX > r.right)) onClose();
+      }}
+    >
+      <div className="grip" />
+      {children}
+    </dialog>
+  );
 }
 
 export function initials(name: string): string {

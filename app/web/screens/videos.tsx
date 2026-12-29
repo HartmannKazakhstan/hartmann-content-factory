@@ -5,7 +5,7 @@ import { LANG_LABEL, PLATFORM_ABBR, PLATFORM_NAMES } from "../../src/domain/sett
 import { LANG_CHOICES, LANG_SHORT, MAX_CHARS, composePost } from "../../src/domain/texts.ts";
 import { PLATFORMS, type Platform } from "../../src/domain/types.ts";
 import { icons } from "../icons.tsx";
-import { ApiError, ErrorMsg, Link, api, fmtTime, todayLine, Thumb, useApi, useToast, type Person, type ThumbInfo } from "../lib.tsx";
+import { ApiError, ErrorMsg, Link, Loading, api, fmtTime, todayLine, Thumb, useApi, useToast, type Person, type ThumbInfo } from "../lib.tsx";
 import { draftAlive, editDraft, type Draft } from "../drafts.ts";
 import { Header } from "./shell.tsx";
 import { MoveSheet } from "./calendar.tsx";
@@ -46,19 +46,33 @@ export function statusTone(status: string): string {
 }
 
 const PUB_DOT: Record<string, [string, string]> = {
-  published: ["ok", "вышла"], error: ["er", "ошибка"], waiting_connection: ["er", "ждёт подключения"], publishing: ["go", "публикуется"],
-  scheduled: ["wt", "запланирована"], cancelled: ["", "отменена"], deleted: ["", "удалена"],
+  published: ["ok", "вышла"], error: ["er", "ошибка"], waiting_connection: ["wt", "ждёт подключения"], publishing: ["go", "публикуется"],
+  scheduled: ["pl", "запланирована"], cancelled: ["", "отменена"], deleted: ["", "удалена"],
 };
 
+/** Выход по Площадкам: буквы Площадки, цвет и форма рамки — состояние; ошибки ещё и словами. */
 function Dots({ platforms, pubs }: { platforms: Platform[]; pubs?: Partial<Record<Platform, string>> }) {
+  const rows = PLATFORMS.filter((p) => platforms.includes(p) || pubs?.[p]).map((p) => {
+    const s = pubs?.[p];
+    const [cls, label] = s ? PUB_DOT[s] ?? ["wt", s] : ["", "выбрана"];
+    return { p, cls, label };
+  });
+  if (rows.length === 0) return null;
+  const count = (cls: string) => rows.filter((r) => r.cls === cls).length;
+  const ok = count("ok"), bad = count("er"), wait = rows.filter((r) => r.label === "ждёт подключения").length;
   return (
-    <div className="dots" aria-label={`Площадки: ${platforms.map((p) => PLATFORM_NAMES[p]).join(", ") || "не выбраны"}`}>
-      {PLATFORMS.map((p) => {
-        const s = pubs?.[p];
-        const [cls, label] = s ? PUB_DOT[s] ?? ["wt", s] : platforms.includes(p) ? ["wt", "выбрана"] : ["", "—"];
-        return <span key={p} className={cls} title={`${PLATFORM_NAMES[p]}: ${label}`} />;
-      })}
-    </div>
+    <>
+      <ul className="plats" aria-label="Площадки">
+        {rows.map(({ p, cls, label }) => (
+          <li key={p} className={cls} title={`${PLATFORM_NAMES[p]}: ${label}`}><span aria-hidden="true">{PLATFORM_ABBR[p]}</span><span className="vh">{PLATFORM_NAMES[p]}: {label}</span></li>
+        ))}
+      </ul>
+      {pubs && Object.keys(pubs).length > 0 && (
+        <div className="plats-sum num" aria-hidden="true">
+          вышло {ok} из {rows.length}{bad ? <span className="er"> · ошибок {bad}</span> : null}{wait ? ` · не подключено ${wait}` : ""}
+        </div>
+      )}
+    </>
   );
 }
 
@@ -86,9 +100,10 @@ export function Home({ me, go, extra }: { me: Person; go: (to: string) => void; 
       <section className="card only-wide">
         <div className="lbl"><i />Видео{me.role !== "admin" && " · только ваши"}</div>
         <div className="board">
+          {!data && !error && [1, 2, 3, 4, 5].map((n) => <Loading key={n} lines={3} />)}
           {(data?.columns ?? []).map((c) => (
             <div key={c.id} className={`col ${c.id === "waiting" ? "wait" : c.id === "live" ? "live" : ""}`}>
-              <h3>{c.title} <span className="num">{c.items.length}</span></h3>
+              <h3>{c.title}<span className="num">{c.items.length}</span></h3>
               {c.items.length === 0 && <div className="empty">пусто</div>}
               {c.items.map((v) => (
                 <a key={v.id} className="v" href={`/videos/${v.id}`} onClick={(e) => { e.preventDefault(); go(`/videos/${v.id}`); }}>
@@ -107,11 +122,12 @@ export function Home({ me, go, extra }: { me: Person; go: (to: string) => void; 
       <section className="only-narrow stack" style={{ gap: 10 }}>
         <div className="fchips">
           {FILTERS.map(([id, label, , key]) => (
-            <button key={id} type="button" className={`fchip ${filter === id ? "on" : ""}`} onClick={() => setFilter(id)}>
-              {label} <em className="num" style={key === "errors" && data?.counts.errors ? { color: "#ff7b7b" } : undefined}>{data?.counts[key] ?? 0}</em>
+            <button key={id} type="button" aria-pressed={filter === id} className={`fchip ${filter === id ? "on" : ""}`} onClick={() => setFilter(id)}>
+              {label} <em className="num" style={key === "errors" && data?.counts.errors ? { color: "var(--red2)" } : undefined}>{data?.counts[key] ?? 0}</em>
             </button>
           ))}
         </div>
+        {!data && !error && <Loading lines={6} />}
         {data && all.filter(f[2]).length === 0 && <div className="empty">Пусто. Пришлите Видео боту или нажмите «Загрузить».</div>}
         {all.filter(f[2]).map((v) => (
           <a key={v.id} className="vi" href={`/videos/${v.id}`} onClick={(e) => { e.preventDefault(); go(`/videos/${v.id}`); }}>
@@ -154,11 +170,11 @@ export function ArchiveScreen({ me, go }: { me: Person; go: (to: string) => void
   };
   return (
     <main>
-      <Link to="/" go={go} className="crumb"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6" /></svg>Все Видео</Link>
+      <Link to="/" go={go} className="crumb"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg>Все Видео</Link>
       <Header title="Архив Видео" sub={me.role === "admin" ? "Все Видео: на доске «Готово» — только последние 7 дней, здесь — всё." : "Ваши Видео за всё время."} />
       <section className="card">
         <form className="filters" onSubmit={(e) => { e.preventDefault(); setQuery(q); }}>
-          <input type="search" placeholder="Поиск: название, комментарий…" value={q} onChange={(e) => setQ(e.target.value)} />
+          <input type="search" aria-label="Поиск по архиву" placeholder="Поиск: название, комментарий…" value={q} onChange={(e) => setQ(e.target.value)} />
           <select aria-label="Статус" value={status} onChange={(e) => setStatus(e.target.value)}>
             <option value="">Все статусы</option>
             {data?.statuses.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
@@ -330,7 +346,7 @@ export function VideoScreen({ id, go }: { id: number; go: (to: string) => void }
   };
   return (
     <main>
-      <Link to="/" go={go} className="crumb"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6" /></svg>Все Видео</Link>
+      <Link to="/" go={go} className="crumb"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg>Все Видео</Link>
       <header className="top">
         <div style={{ minWidth: 0 }}>
           <h1>{v.title}</h1>
@@ -343,8 +359,8 @@ export function VideoScreen({ id, go }: { id: number; go: (to: string) => void }
         {v.can.deleteDraft && (confirmDel
           ? <><button className="btn" onClick={() => setConfirmDel(false)}>Отмена</button><button className="btn r" onClick={del}>Да, удалить Черновик</button></>
           : <button className="btn r" onClick={() => setConfirmDel(true)}>Удалить Черновик</button>)}
-        {v.can.replace && <Link to={`/videos/${v.id}/replace`} go={go} className="btn"><svg viewBox="0 0 24 24"><path d="M4 16v4h16v-4M12 4v12M7 9l5-5 5 5" /></svg>Заменить файл</Link>}
-        {v.approval.can.decide && <Link to={`/approval/${v.id}`} go={go} className="btn p"><svg viewBox="0 0 24 24"><path d="M5 12l5 5L20 7" /></svg>Решить</Link>}
+        {v.can.replace && <Link to={`/videos/${v.id}/replace`} go={go} className="btn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 16v4h16v-4M12 4v12M7 9l5-5 5 5" /></svg>Заменить файл</Link>}
+        {v.approval.can.decide && <Link to={`/approval/${v.id}`} go={go} className="btn p"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5L20 7" /></svg>Решить</Link>}
       </header>
 
       <ApprovalActions v={v} busy={busy} setBusy={setBusy} onDone={(m) => { show(m); reload(); }} />
@@ -384,7 +400,7 @@ export function VideoScreen({ id, go }: { id: number; go: (to: string) => void }
               <div className="sub">Язык текстов для этого Видео — все тексты перепишет ИИ:</div>
               <div className="seg wrap">
                 {LANG_CHOICES.map((c) => (
-                  <button key={c.id} type="button" disabled={!!busy}
+                  <button key={c.id} type="button" disabled={!!busy} aria-pressed={(v.language ?? "auto") === c.id}
                     className={(v.language ?? "auto") === c.id ? "on" : ""}
                     onClick={async () => {
                       if ((v.language ?? "auto") === c.id) return setLangOpen(false);
@@ -469,9 +485,9 @@ export function VideoScreen({ id, go }: { id: number; go: (to: string) => void }
 // ---------- Тексты публикации (тикет 28): по образцу блока «Публикации» в video-card-dark
 
 const icon = {
-  edit: <svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z" /></svg>,
-  redo: <svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 10-2.3 5.7M20 5v6h-6" /></svg>,
-  warn: <svg viewBox="0 0 24 24"><path d="M12 9v4M12 17h.01M10.3 3.9L2 18a2 2 0 001.7 3h16.6a2 2 0 001.7-3L13.7 3.9a2 2 0 00-3.4 0z" /></svg>,
+  edit: <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z" /></svg>,
+  redo: <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 10-2.3 5.7M20 5v6h-6" /></svg>,
+  warn: <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 9v4M12 17h.01M10.3 3.9L2 18a2 2 0 001.7 3h16.6a2 2 0 001.7-3L13.7 3.9a2 2 0 00-3.4 0z" /></svg>,
 };
 
 type Act = (key: string, path: string, body: unknown, done?: string) => Promise<boolean>;
@@ -574,7 +590,7 @@ function TextCard({ v, item: i, busy, act, pub, pubAct, moved, go }: { v: VideoF
           : i.working
             ? <span className="pill go" style={{ marginLeft: "auto" }}>ИИ пишет…</span>
             : <span className={`pill num ${len > max ? "er" : ""}`} style={{ marginLeft: "auto" }} title="Символов в посте / лимит Площадки">{len} / {max}</span>}
-        {pub?.url && pub.status !== "deleted" && <a className="open" href={pub.url} target="_blank" rel="noopener noreferrer">Открыть<svg viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6" /></svg></a>}
+        {pub?.url && pub.status !== "deleted" && <a className="open" href={pub.url} target="_blank" rel="noopener noreferrer">Открыть<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6" /></svg></a>}
       </div>
       {pub?.status === "publishing" && <div className="pbar" aria-hidden><div /></div>}
       {pub?.status === "error" && <div className="errbox"><small>Что случилось</small>{pub.error}. Сервис повторил 3 раза за 30 минут.</div>}

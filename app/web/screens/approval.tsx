@@ -5,6 +5,7 @@ import { fmtDuration, fmtSize } from "../../src/domain/intake.ts";
 import { PLATFORM_NAMES } from "../../src/domain/settings.ts";
 import { LANG_SHORT, MAX_CHARS, composePost } from "../../src/domain/texts.ts";
 import { PLATFORMS, type Platform } from "../../src/domain/types.ts";
+import { icons } from "../icons.tsx";
 import { ApiError, ErrorMsg, Link, Seg, api, fmtTime, Thumb, useApi, useToast, type ThumbInfo } from "../lib.tsx";
 import { Header } from "./shell.tsx";
 import { changedDraft, editDraft, fieldsOf, liveDrafts, type Draft, type Fields } from "../drafts.ts";
@@ -15,12 +16,12 @@ type Queue = { items: { id: number; title: string; author: string; waitingSince:
 type TimeKind = "now" | "next_slot" | "exact";
 
 const svg = {
-  back: <svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6" /></svg>,
-  next: <svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6" /></svg>,
-  redo: <svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 10-2.3 5.7M20 5v6h-6" /></svg>,
-  x: <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" /></svg>,
-  pen: <svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z" /></svg>,
-  ok: <svg viewBox="0 0 24 24"><path d="M5 12l5 5L20 7" /></svg>,
+  back: <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg>,
+  next: <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>,
+  redo: <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 10-2.3 5.7M20 5v6h-6" /></svg>,
+  x: <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>,
+  pen: <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z" /></svg>,
+  ok: <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5L20 7" /></svg>,
 };
 
 /** ISO → «2026-12-24T18:00» для поля даты (время Астаны). */
@@ -280,20 +281,20 @@ function Review({ id, go, onDecided }: { id: number; go: (to: string) => void; o
             {p === "youtube" && (
               <div className="field ap-field">
                 <label>Заголовок <em className="num">{d.title.length} / 100</em></label>
-                <input type="text" maxLength={100} value={d.title} onChange={(e) => set({ title: e.target.value })} />
+                <input type="text" aria-label="Заголовок" maxLength={100} value={d.title} onChange={(e) => set({ title: e.target.value })} />
               </div>
             )}
             <div className="field ap-field">
               <label>{p === "youtube" ? "Описание" : "Текст поста"} <em className={`num ${len > max ? "bad" : ""}`}>{len} / {max} знаков</em></label>
-              <textarea rows={5} value={d.body} onChange={(e) => set({ body: e.target.value })} />
+              <textarea rows={5} aria-label={p === "youtube" ? "Описание" : "Текст поста"} value={d.body} onChange={(e) => set({ body: e.target.value })} />
             </div>
             <div className="field ap-field">
               <label>Хештеги</label>
-              <input type="text" value={d.hashtags} placeholder="#чиптюнинг #автосервис" onChange={(e) => set({ hashtags: e.target.value })} />
+              <input type="text" aria-label="Хештеги" value={d.hashtags} placeholder="#чиптюнинг #автосервис" onChange={(e) => set({ hashtags: e.target.value })} />
             </div>
             <div className="field ap-field">
               <label>Подпись</label>
-              <input type="text" value={d.signature} onChange={(e) => set({ signature: e.target.value })} />
+              <input type="text" aria-label="Подпись" value={d.signature} onChange={(e) => set({ signature: e.target.value })} />
             </div>
             <div className="fixed">Постоянные хештеги и подпись из Настроек Площадки уже стоят — их тоже можно поправить.</div>
           </>
@@ -319,7 +320,7 @@ function Review({ id, go, onDecided }: { id: number; go: (to: string) => void; o
         </div>
         <div className="field ap-field">
           <label>Комментарий <em>для Доработки — обязательно, причина отказа — необязательно</em></label>
-          <textarea rows={3} maxLength={2000} value={comment} placeholder="Перезапиши звук в начале — гудит компрессор" onChange={(e) => setComment(e.target.value)} />
+          <textarea rows={3} aria-label="Комментарий" maxLength={2000} value={comment} placeholder="Перезапиши звук в начале — гудит компрессор" onChange={(e) => setComment(e.target.value)} />
         </div>
         <ErrorMsg error={err} />
         <div className="ap-bar">
@@ -338,8 +339,8 @@ function Review({ id, go, onDecided }: { id: number; go: (to: string) => void; o
       <section className="card">
         <div className="ap-steps">
           {names.map((n, i) => (
-            <button key={n} type="button" className={`ap-st ${i < shown ? "done" : ""} ${i === shown ? "on" : ""}`} disabled={busy} onClick={() => goStep(i)}>
-              <span className="n num">{i < shown ? "✓" : i + 1}</span><span className="t">{n}</span>
+            <button key={n} type="button" aria-current={i === shown ? "step" : undefined} title={n} aria-label={`Шаг ${i + 1}: ${n}${i < shown ? ", пройден" : ""}`} className={`ap-st ${i < shown ? "done" : ""} ${i === shown ? "on" : ""}`} disabled={busy} onClick={() => goStep(i)}>
+              <span className="n num">{i < shown ? icons.check : i + 1}</span><span className="t">{n}</span>
             </button>
           ))}
         </div>
