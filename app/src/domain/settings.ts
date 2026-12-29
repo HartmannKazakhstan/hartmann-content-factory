@@ -66,7 +66,7 @@ export type IdeasSettings = {
   runCapInstagramUsd: number;
   /** Искать ли в Instagram по хештегам (⚠️ у бесплатного сборщика не проверено, тикет 39). */
   instagramTags: boolean;
-  /** Ролик по общему хештегу (#pov, #алматы) берём, только если в подписи есть слова про авто или сервис. */
+  /** Только ролики по теме: общие хештеги (#pov, #алматы) — со словами про авто в подписи, потом смысл каждого ролика проверяет ИИ. */
   autoOnly: boolean;
   topics: Topic[];
 };
@@ -635,7 +635,7 @@ export function diffSection<K extends SectionId>(id: K, a: Settings[K], b: Setti
     add("TikTok — предел суммы запуска", `$${x.runCapTiktokUsd}`, `$${y.runCapTiktokUsd}`);
     add("Instagram — предел суммы запуска", `$${x.runCapInstagramUsd}`, `$${y.runCapInstagramUsd}`);
     add("Instagram — поиск по хештегам", yes(x.instagramTags), yes(y.instagramTags));
-    add("Общие хештеги — только ролики про авто", yes(x.autoOnly), yes(y.autoOnly));
+    add("Только ролики про автосервис", yes(x.autoOnly), yes(y.autoOnly));
     const before = new Map(x.topics.map((t) => [t.id, t]));
     const after = new Map(y.topics.map((t) => [t.id, t]));
     for (const t of y.topics) {

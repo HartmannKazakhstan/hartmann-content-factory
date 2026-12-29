@@ -71,6 +71,8 @@ describe("выпуск", () => {
   let reply: (kind: "review" | "scenarios") => { status: number; body: any };
   let found: { id: string; title: string; views: number }[];
   let cover: () => Response;
+  let topicChecks = 0;
+  let topicDown = false;
 
   const topic = (id: string, ru: string): Topic => ({ id, name: `Тема ${id}`, phrases: [], ru, kz: "", en: "", tags: [], enabled: true });
   const message = (json: unknown) => ({ status: 200, body: { id: "m", type: "message", role: "assistant", model: "x", content: [{ type: "text", text: JSON.stringify(json) }], stop_reason: "end_turn", usage: { input_tokens: 1000, output_tokens: 1000 } } });
@@ -102,6 +104,8 @@ describe("выпуск", () => {
       .run(JSON.stringify({ ...defaultSettings().ideas, topics: [topic("a", "чип тюнинг"), topic("b", "диагностика")], tiktok: false, instagram: false }));
     t.db.prepare("INSERT INTO people (id, role, display_name, telegram_id) VALUES (1, 'admin', 'Админ', 501), (2, 'operator', 'Оператор', 502)").run();
     asked = [];
+    topicChecks = 0;
+    topicDown = false;
     found = [{ id: "v1", title: "Клиент сам всё починил", views: 240_000 }, { id: "v2", title: "Ошибка P0420", views: 95_000 }];
     cover = () => new Response(Buffer.from([0xff, 0xd8, 0xff, 1, 2, 3]));
     reply = (kind) => message(kind === "review" ? reviews() : scen());
@@ -110,6 +114,15 @@ describe("выпуск", () => {
       const url = new URL(String(input));
       if (url.host === "api.anthropic.com") {
         const b = JSON.parse(String(init!.body));
+        // Проверка темы идёт раньше, во время сбора (test/digests.test.ts); здесь по теме всё, кроме «Чужой…».
+        if (b.output_config.format.schema.properties.verdicts) {
+          topicChecks++;
+          if (topicDown) return json({ type: "error", error: { type: "invalid_request_error", message: "сломалось" } }, 400);
+          const c = b.messages[0].content;
+          const text: string = typeof c === "string" ? c : c.at(-1).text;
+          const verdicts = [...text.matchAll(/^Ролик (\d+)\..*\nПодпись: «(.*)»$/gm)].map((m) => ({ video: Number(m[1]), why: "О своём.", about: m[2]!.startsWith("Чужой") ? "no" : "service" }));
+          return json(message({ verdicts }).body);
+        }
         const kind = b.output_config.format.schema.properties.reviews ? "review" : "scenarios";
         const content = b.messages[0].content;
         asked.push({ kind, model: b.model, effort: b.output_config.effort, content, prompt: typeof content === "string" ? content : content.at(-1).text });
@@ -124,6 +137,22 @@ describe("выпуск", () => {
       if (url.host === "i.ytimg.com") return cover();
       throw new Error(`лишний запрос ${url}`);
     }) as typeof fetch;
+  });
+
+  it("проверка темы видна Админу: сколько отсеяно, а при сбое предупреждение", async () => {
+    found.push({ id: "v3", title: "Чужой ролик про горы", views: 900_000 });
+    await issue();
+    await work();
+    expect(topicChecks).toBe(2);
+    expect(summaries()[0]!.text).toContain("Отсеяно не по теме: 1, список в панели");
+    expect(summaries()[0]!.text).not.toContain("Чужой");
+    clock = at("2026-12-28", "10:00");
+    found = [{ id: "v4", title: "Чужой ролик", views: 900_000 }];
+    topicDown = true;
+    await issue();
+    await work();
+    expect(summaries()[1]!.text).toContain("⚠️ Проверка темы не сработала");
+    expect(digestView(t.ctx).digest).toMatchObject({ topicError: expect.stringContaining("сломалось"), dropped: [] });
   });
 
   it("критерий 1: по расписанию собран, разобран, 3 Сценария, сводка — только Админу и один раз", async () => {
@@ -352,7 +381,8 @@ describe("выпуск", () => {
     await issue();
     clock = at("2027-12-25", "10:01");
     expect(cleanupDigests(t.ctx)).toBe(1);
-    expect(covers()).toBe(0);
+    // Осталась только обложка нового выпуска: она сохраняется при сборе.
+    expect(fs.readdirSync(path.join(t.dir, "ideas-covers"))).toEqual((t.db.prepare("SELECT id FROM digest_videos").all() as { id: number }[]).map((v) => String(v.id)));
     const left = t.db.prepare("SELECT digest_id, status, based_on FROM scenarios ORDER BY id").all() as any[];
     expect(left.map((x) => [x.digest_id, x.status, JSON.parse(x.based_on)[0].title])).toEqual([[null, "work", "Клиент сам всё починил"], [null, "done", "Клиент сам всё починил"]]);
     expect([count("digests"), count("digest_videos"), count("digest_jobs")]).toEqual([1, 1, 1]);

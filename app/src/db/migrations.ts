@@ -708,4 +708,12 @@ export const migrations: Migration[] = [
       CREATE INDEX digest_jobs_digest ON digest_jobs (digest_id);
     `,
   },
+  {
+    id: 17,
+    name: "Подборка идей: проверка темы (тикет 41, доработка)",
+    sql: `
+      ALTER TABLE digests ADD COLUMN dropped TEXT NOT NULL DEFAULT '[]';   -- JSON DroppedVideo[]: что отсеяно как не по теме и почему
+      ALTER TABLE digests ADD COLUMN topic_error TEXT;                     -- проверка темы не прошла: выпуск вышел без неё
+    `,
+  },
 ];

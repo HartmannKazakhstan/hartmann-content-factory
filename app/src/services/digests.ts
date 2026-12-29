@@ -9,12 +9,12 @@ import {
   missed,
   pickQueries,
   queriesFor,
-  selectVideos,
   type FoundVideo,
   type Query,
   type SourceReport,
 } from "../domain/digest.ts";
 import { DIGEST_CLAUDE_USD, DIGEST_GAP_MS, nextDigestAt } from "../domain/digest-ideas.ts";
+import { TOPIC_CHECK_USD, type DroppedVideo } from "../domain/digest-topic.ts";
 import { atLocal, localDay } from "../domain/notes.ts";
 import type { IdeasSettings } from "../domain/settings.ts";
 import { failure } from "../platforms/adapter.ts";
@@ -22,7 +22,8 @@ import { apifyCredit, runsCost, scrape, searchYoutube, type ScrapeResult } from 
 import { audit } from "./audit.ts";
 import { iso, type Ctx } from "./context.ts";
 import { digestIdeas, enqueueIssue, periodOf } from "./digest-scenarios.ts";
-import { hasCover, removeLeftovers, videoText, type VideoText } from "./digest-text.ts";
+import { hasCover, putCover, removeLeftovers } from "./digest-text.ts";
+import { pickVideos } from "./digest-topic.ts";
 import { UserError, actorOf, notifyAdmins, type PersonRow } from "./people.ts";
 import { getSection } from "./settings.ts";
 
@@ -39,6 +40,8 @@ type DigestRow = {
   credit_used_usd: number | null;
   credit_max_usd: number | null;
   error: string | null;
+  dropped: string;
+  topic_error: string | null;
 };
 
 /** Поставить выпуск в очередь. Пока один собирается, второй не ставится: каждый стоит кредита Apify. */
@@ -150,10 +153,7 @@ async function collect(ctx: Ctx, id: number): Promise<string> {
   }
 
   const failed = sources.every(missed);
-  const picked = selectVideos(found, s, shownKeys(ctx), now);
-  // Ссылки сборщиков временные: текст забираем сразу.
-  const texts: VideoText[] = [];
-  for (const v of picked) texts.push(await videoText(ctx, v));
+  const { videos: picked, dropped, error: topicError } = await pickVideos(ctx, found, s, shownKeys(ctx));
 
   // Цена и остаток кредита — справочно: не ответил Apify — выпуск всё равно выходит.
   for (const r of sources) {
@@ -168,6 +168,7 @@ async function collect(ctx: Ctx, id: number): Promise<string> {
   const names = new Map(topics.map((t) => [t.id, t.name]));
   const notes = digestNotes(sources);
   const error = failed ? "ни один источник не ответил" : null;
+  const ids: number[] = [];
   ctx.db.exec("BEGIN");
   try {
     const ins = ctx.db.prepare(
@@ -175,29 +176,31 @@ async function collect(ctx: Ctx, id: number): Promise<string> {
          likes, comments, shares, duration_sec, published_at, cover_url, transcript, transcript_from, transcript_note)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
-    picked.forEach((v, i) =>
-      ins.run(id, i + 1, v.source, v.externalId, v.url, v.query.topicId, names.get(v.query.topicId) ?? "", v.query.text, v.caption.slice(0, 5000), JSON.stringify(v.hashtags), v.author,
-        v.views, v.viewsPerDay, v.likes, v.comments, v.shares, v.durationSec, v.publishedAt, v.coverUrl, texts[i]!.text, texts[i]!.from, texts[i]!.note));
+    picked.forEach(({ video: v, text }, i) =>
+      ids.push(Number(ins.run(id, i + 1, v.source, v.externalId, v.url, v.query.topicId, names.get(v.query.topicId) ?? "", v.query.text, v.caption.slice(0, 5000), JSON.stringify(v.hashtags), v.author,
+        v.views, v.viewsPerDay, v.likes, v.comments, v.shares, v.durationSec, v.publishedAt, v.coverUrl, text.text, text.from, text.note).lastInsertRowid)));
     ctx.db
-      .prepare("UPDATE digests SET status = ?, error = ?, sources = ?, topics = ?, apify_usd = ?, credit_used_usd = ?, credit_max_usd = ?, finished_at = ?, turn = ? WHERE id = ?")
-      .run(failed ? "failed" : "collected", error, JSON.stringify(sources), JSON.stringify(topics), usd, credit?.usedUsd ?? null, credit?.maxUsd ?? null, iso(ctx.now()), failed ? null : turn, id);
+      .prepare("UPDATE digests SET status = ?, error = ?, sources = ?, topics = ?, apify_usd = ?, credit_used_usd = ?, credit_max_usd = ?, finished_at = ?, turn = ?, dropped = ?, topic_error = ? WHERE id = ?")
+      .run(failed ? "failed" : "collected", error, JSON.stringify(sources), JSON.stringify(topics), usd, credit?.usedUsd ?? null, credit?.maxUsd ?? null, iso(ctx.now()), failed ? null : turn, JSON.stringify(dropped), topicError, id);
     if (!failed) enqueueIssue(ctx, id);
     ctx.db.exec("COMMIT");
   } catch (e) {
     ctx.db.exec("ROLLBACK");
     throw e;
   }
+  picked.forEach((x, i) => x.cover && putCover(ctx, ids[i]!, x.cover));
   // Выключенная в Настройках Площадка — не сбой: пометка в выпуске есть, Уведомления нет.
   const broken = sources.filter((r) => r.status === "failed" || r.status === "partial");
   if (broken.length) {
     await notifyAdmins(ctx, "ideas_error", failed ? "Подборка идей не собрана" : "Подборка идей собрана не полностью",
       [...notes.map((n) => n.replace(/^⚠️ /, "")), ...broken.map((r) => `${SOURCE_NAMES[r.source]}: ${r.error}`)].join("\n"), "⚠️");
   }
-  return `роликов ${picked.length}; ${sources.map((r) => `${SOURCE_NAMES[r.source]} — ${r.status}, получено ${r.received}, прошло порог ${r.hits}${r.error ? ` (${r.error})` : ""}`).join("; ")}`;
+  return `роликов ${picked.length}, не по теме ${dropped.length}${topicError ? ` (проверка не прошла: ${topicError})` : ""}; ${sources.map((r) => `${SOURCE_NAMES[r.source]} — ${r.status}, получено ${r.received}, прошло порог ${r.hits}${r.error ? ` (${r.error})` : ""}`).join("; ")}`;
 }
 
+/** Показанные ролики и отсеянные проверкой темы: второй раз не показываем и за проверку не платим. */
 const shownKeys = (ctx: Ctx) =>
-  new Set((ctx.db.prepare("SELECT source || ':' || external_id AS k FROM digest_videos").all() as { k: string }[]).map((r) => r.k));
+  new Set((ctx.db.prepare("SELECT source || ':' || external_id AS k FROM digest_videos UNION SELECT json_extract(j.value, '$.key') FROM digests d, json_each(d.dropped) j").all() as { k: string }[]).map((r) => r.k));
 
 // ---------- для панели: Идеи → Подборки (тикет 42)
 
@@ -209,7 +212,7 @@ type VideoRow = {
 
 /** Выпуск по номеру, без номера — последний собранный: как собрались Площадки, ролики по Темам, идеи. И что со следующим. */
 export function digestView(ctx: Ctx, id?: number) {
-  const cost = { ...digestCost(getSection(ctx, "ideas")), claudeUsd: DIGEST_CLAUDE_USD };
+  const cost = { ...digestCost(getSection(ctx, "ideas")), claudeUsd: DIGEST_CLAUDE_USD, checkUsd: getSection(ctx, "ideas").autoOnly ? TOPIC_CHECK_USD : 0 };
   const last = ctx.db.prepare("SELECT * FROM digests ORDER BY id DESC LIMIT 1").get() as DigestRow | undefined;
   const plan = {
     nextAt: nextDigest(ctx)?.toISOString() ?? null,
@@ -239,6 +242,8 @@ export function digestView(ctx: Ctx, id?: number) {
       apifyUsd: d.apify_usd,
       credit: d.credit_used_usd === null || d.credit_max_usd === null ? null : { usedUsd: d.credit_used_usd, maxUsd: d.credit_max_usd },
       notes: digestNotes(sources),
+      topicError: d.topic_error,
+      dropped: (JSON.parse(d.dropped) as DroppedVideo[]).map((v) => ({ ...v, source: SOURCE_NAMES[v.source] })),
       sources: sources.map((r) => ({ ...r, name: SOURCE_NAMES[r.source] })),
       topics: (JSON.parse(d.topics) as { id: string; name: string }[]).map((t) => ({
         name: t.name,

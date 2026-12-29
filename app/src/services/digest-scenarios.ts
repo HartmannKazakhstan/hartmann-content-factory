@@ -148,12 +148,14 @@ export function periodOf(ctx: Ctx, d: { id: number; created_at: string }): strin
 async function sendSummary(ctx: Ctx, digestId: number, aiError: string | null): Promise<void> {
   const now = iso(ctx.now());
   if (!ctx.db.prepare("UPDATE digests SET summary_at = ? WHERE id = ? AND summary_at IS NULL").run(now, digestId).changes) return;
-  const d = ctx.db.prepare("SELECT id, created_at, sources, topics FROM digests WHERE id = ?").get(digestId) as { id: number; created_at: string; sources: string; topics: string };
+  const d = ctx.db.prepare("SELECT id, created_at, sources, topics, topic_error, json_array_length(dropped) AS dropped FROM digests WHERE id = ?").get(digestId) as { id: number; created_at: string; sources: string; topics: string; topic_error: string | null; dropped: number };
   const body = digestSummary({
     topics: JSON.parse(d.topics),
     videos: videosOf(ctx, digestId).map((v) => ({ topicId: v.topic_id, source: v.source, views: v.views, viewsPerDay: v.views_per_day, caption: v.caption, author: v.author })),
     scenarios: scenariosOf(ctx, digestId).filter((s) => s.status !== "rejected"),
     notes: digestNotes(JSON.parse(d.sources) as SourceReport[]),
+    dropped: d.dropped,
+    topicError: d.topic_error,
     aiError,
   });
   await notifyAdmins(ctx, "ideas_ready", `Подборка идей · ${periodOf(ctx, d)}`, body, "💡", { ref: String(digestId) });

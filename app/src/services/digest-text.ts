@@ -121,7 +121,7 @@ export function removeCover(ctx: Ctx, videoId: number): void {
 }
 
 /** Вид — по первым байтам: HEIC и прочее не принимают ни ИИ, ни браузеры. */
-function imageMime(b: Buffer): AiImage["mime"] | null {
+export function imageMime(b: Buffer): AiImage["mime"] | null {
   const ascii = (from: number, to: number) => b.subarray(from, to).toString("latin1");
   if (b[0] === 0xff && b[1] === 0xd8) return "image/jpeg";
   if (ascii(1, 4) === "PNG") return "image/png";
@@ -136,19 +136,34 @@ export function readCover(ctx: Ctx, videoId: number): { mime: AiImage["mime"]; b
   return mime && { mime, bytes };
 }
 
-/** Скачать обложку, если её ещё нет. Не вышло — выпуск обходится без неё. */
-export async function saveCover(ctx: Ctx, videoId: number, url: string | null): Promise<void> {
-  if (!url || hasCover(ctx, videoId)) return;
+/** Скачать обложку. Не вышло — выпуск обходится без неё. */
+export async function fetchCover(ctx: Ctx, url: string | null): Promise<Buffer | null> {
+  if (!url) return null;
   try {
     const chunks: Buffer[] = [];
     for await (const c of limited(await download(ctx, url), MAX_COVER_BYTES)) chunks.push(c as Buffer);
     const b = Buffer.concat(chunks);
-    if (!imageMime(b)) return;
+    return imageMime(b) ? b : null;
+  } catch (e) {
+    ctx.log(`Подборка: обложка не скачана: ${(e as Error).message}`);
+    return null;
+  }
+}
+
+export function putCover(ctx: Ctx, videoId: number, b: Buffer): void {
+  try {
     fs.mkdirSync(path.dirname(coverPath(ctx, videoId)), { recursive: true });
     fs.writeFileSync(coverPath(ctx, videoId), b);
   } catch (e) {
     ctx.log(`Подборка: обложка ролика ${videoId} не сохранена: ${(e as Error).message}`);
   }
+}
+
+/** Скачать и сохранить обложку, если её ещё нет. */
+export async function saveCover(ctx: Ctx, videoId: number, url: string | null): Promise<void> {
+  if (hasCover(ctx, videoId)) return;
+  const b = await fetchCover(ctx, url);
+  if (b) putCover(ctx, videoId, b);
 }
 
 /** Текст ролика. Не вышло — ролик остаётся в выпуске, причина в note. С YouTube звук не скачиваем (тикет 19). */

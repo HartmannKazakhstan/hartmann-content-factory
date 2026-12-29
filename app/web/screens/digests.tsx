@@ -1,6 +1,6 @@
 // Идеи → Подборки и «Все идеи» (тикет 42) по образцу prototypes/design/ideas-dark.html. Только Админы.
 import { useEffect, useState } from "react";
-import { digestPath, shortNum, videoTitle } from "../../src/domain/digest-ideas.ts";
+import { TOPIC_WARNING, digestPath, shortNum, videoTitle } from "../../src/domain/digest-ideas.ts";
 import { plural, usd } from "../../src/domain/notes.ts";
 import type { DigestArchive, DigestView } from "../../src/services/digests.ts";
 import type { IdeasList } from "../../src/services/ideas.ts";
@@ -78,7 +78,7 @@ export function DigestsScreen({ path, go }: { path: string; go: Go }) {
 
       {ask === "collect" && data && (
         <Ask yes="Собрать" onYes={() => call("/digests")} onNo={() => setAsk(null)}>
-          Внеочередной выпуск, не чаще раза в сутки. Apify спишет около {usd(data.cost.usd)} из бесплатных $5 в месяц, не больше {usd(data.cost.maxUsd)}. Ещё до $0,05 расшифровка в OpenAI и примерно {usd(data.cost.claudeUsd)} разбор и Сценарии Claude, в пределах потолка расходов.
+          Внеочередной выпуск, не чаще раза в сутки. Apify спишет около {usd(data.cost.usd)} из бесплатных $5 в месяц, не больше {usd(data.cost.maxUsd)}. Ещё до $0,05 расшифровка в OpenAI и примерно {usd(data.cost.claudeUsd + data.cost.checkUsd)} проверка темы, разбор и Сценарии Claude, в пределах потолка расходов.
         </Ask>
       )}
       {collecting && <div className="nx-gen" role="status" style={{ marginTop: 0 }}><span className="spin" />Собираем новый выпуск, обычно несколько минут. Можно уйти с экрана.</div>}
@@ -93,6 +93,8 @@ export function DigestsScreen({ path, go }: { path: string; go: Go }) {
               {d.sources.filter((s) => s.error).map((s) => <div key={s.source}>{s.name}: {s.error}</div>)}
             </div>
           )}
+
+          {d.topicError && <div className="msg warn">{TOPIC_WARNING}: {d.topicError}</div>}
 
           <section>
             <div className="head-row">
@@ -127,6 +129,19 @@ export function DigestsScreen({ path, go }: { path: string; go: Go }) {
                 {t.videos.length ? <div className="dg-vids">{t.videos.map((v) => <VideoCard key={v.id} v={v} />)}</div> : <div className="nx-none">Свежих хитов нет: ни один ролик не прошёл отбор.</div>}
               </div>
             ))}
+            {d.dropped.length > 0 && (
+              <details className="dg-drop">
+                <summary>Отсеяно не по теме: {d.dropped.length}</summary>
+                <ul>
+                  {d.dropped.map((v) => (
+                    <li key={v.key}>
+                      <a className="dg-link" href={v.url} target="_blank" rel="noreferrer noopener">{v.title}</a>
+                      <span>{v.source} · нашли по «{v.query}» · решили {v.by === "caption" ? "по подписи" : "по речи и обложке"}{v.why && `: ${v.why}`}</span>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
           </section>
         </>
       )}

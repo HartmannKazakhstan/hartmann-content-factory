@@ -649,8 +649,8 @@ function Ideas({ value: s, set, go }: { value: IdeasSettings; set: (fn: (v: Idea
             <Toggle label="Хештеги в Instagram" on={s.instagramTags} onChange={(instagramTags) => up({ instagramTags })} />
           </Row>
         )}
-        <Row title="Общие хештеги: только про авто" hint="ролик по #pov, #скетч, #алматы берём, если в подписи есть слова про авто или сервис">
-          <Toggle label="Общие хештеги: только про авто" on={s.autoOnly} onChange={(autoOnly) => up({ autoOnly })} />
+        <Row title="Только про автосервис" hint="ИИ убирает чужие ролики, а ролики с оборудованием ставит выше, примерно до $0,20 за выпуск">
+          <Toggle label="Только про автосервис" on={s.autoOnly} onChange={(autoOnly) => up({ autoOnly })} />
         </Row>
       </details>
     </section>

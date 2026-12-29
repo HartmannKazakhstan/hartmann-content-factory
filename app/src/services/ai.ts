@@ -36,6 +36,7 @@ import {
   DIGEST_REVIEW_SYSTEM, DIGEST_SCENARIOS, DIGEST_SYSTEM, digestPrompt, digestReviewPrompt, digestReviewSchema, digestScenarioSchema, parseDigestReviews,
   type DigestRequest, type DigestVideo,
 } from "../domain/digest-ideas.ts";
+import { TOPIC_MODEL, TOPIC_SYSTEM, parseTopicVerdicts, topicPrompt, topicSchema, type TopicVerdict, type TopicVideo } from "../domain/digest-topic.ts";
 import { HIT_SYSTEM, cleanScenario, hitPrompt, type HitRequest } from "../domain/hits.ts";
 import { REVIEW_SYSTEM, parseReview, reviewPrompt, reviewSchema, type Review, type ReviewRequest } from "../domain/report.ts";
 import { modelUnderCap, recordClaude } from "./claude-usage.ts";
@@ -161,6 +162,15 @@ export async function reviewDigest(ctx: Ctx, videos: DigestVideo[], images: AiIm
     task: "ideas", system: DIGEST_REVIEW_SYSTEM, prompt: digestReviewPrompt(videos), schema: digestReviewSchema(), name: "digest_reviews", effort: "medium", timeoutMs: 600_000, images,
   });
   return { reasons: parseDigestReviews(json, videos.length), model };
+}
+
+/** О чём чужие ролики: оборудование, автосервис или мимо (тикет 41, доработка). Номер ролика → решение. */
+export async function checkTopics(ctx: Ctx, videos: TopicVideo[], images: AiImage[] = []): Promise<Map<number, TopicVerdict>> {
+  if (ctx.config.aiFake) return new Map(videos.map((_, i) => [i + 1, { about: "service", why: "Про автосервис." }]));
+  const { json } = await aiJson(ctx, TOPIC_MODEL, {
+    task: "ideas_topic", system: TOPIC_SYSTEM, prompt: topicPrompt(videos), schema: topicSchema(), name: "topic_verdicts", effort: "medium", timeoutMs: 120_000, images,
+  });
+  return parseTopicVerdicts(json, videos.length);
 }
 
 /** 3 Сценария по роликам выпуска (тикет 41). Модель — строка «Сценарии». */

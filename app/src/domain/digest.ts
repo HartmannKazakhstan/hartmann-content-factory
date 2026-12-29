@@ -125,17 +125,18 @@ export function isHit(v: FoundVideo, s: Rules, now: Date): boolean {
  * Отбор в выпуск: до perTopic на Тему, всего не больше maxPerDigest, без уже показанных.
  * Места делятся между Площадками поровну: каждое следующее получает та, у которой роликов пока меньше, — одна громкая
  * Площадка не вытесняет остальные; кончились ролики у одной — её места берут другие. Внутри Площадки сначала Темы,
- * которых в выпуске ещё нет, потом — по просмотрам в сутки.
+ * которых в выпуске ещё нет, потом — по просмотрам в сутки, умноженным на вес ролика (weight, по умолчанию 1).
  */
-export function selectVideos(found: FoundVideo[], s: Rules, shown: ReadonlySet<string>, now: Date): PickedVideo[] {
+export function selectVideos(found: FoundVideo[], s: Rules, shown: ReadonlySet<string>, now: Date, weight: (v: FoundVideo) => number = () => 1): PickedVideo[] {
   const taken = new Set(shown);
   const picked: PickedVideo[] = [];
   const faster = (a: PickedVideo, b: PickedVideo) => b.viewsPerDay - a.viewsPerDay;
-  const hits = found.filter((v) => isHit(v, s, now)).map((v) => ({ ...v, viewsPerDay: viewsPerDay(v.views!, v.publishedAt!, now) })).sort(faster);
+  const hits = found.filter((v) => isHit(v, s, now)).map((v) => ({ ...v, viewsPerDay: viewsPerDay(v.views!, v.publishedAt!, now) }))
+    .sort((a, b) => b.viewsPerDay * weight(b) - a.viewsPerDay * weight(a));
   const ofTopic = (v: FoundVideo) => picked.filter((p) => p.query.topicId === v.query.topicId).length;
   const ofSource = (v: FoundVideo) => picked.filter((p) => p.source === v.source).length;
   while (picked.length < s.maxPerDigest) {
-    // Сортировка устойчивая: при равенстве остаётся порядок по просмотрам в сутки.
+    // Сортировка устойчивая: при равенстве остаётся порядок по просмотрам в сутки с весом.
     const next = hits
       .filter((v) => !taken.has(videoKey(v)) && ofTopic(v) < s.perTopic)
       .sort((a, b) => ofSource(a) - ofSource(b) || Number(ofTopic(a) > 0) - Number(ofTopic(b) > 0))[0];

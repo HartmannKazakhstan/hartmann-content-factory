@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import { beforeEach, describe, expect, it } from "vitest";
 import { BROAD_TAGS, aboutAuto, digestCost, digestNotes, pickQueries, queriesFor, selectVideos, viewsPerDay, type FoundVideo, type SourceReport } from "../src/domain/digest.ts";
+import { parseTopicVerdicts } from "../src/domain/digest-topic.ts";
 import { SCRAPERS, defaultSettings, type IdeasSettings, type Topic } from "../src/domain/settings.ts";
 import { SCRAPER_FORMATS, isoSeconds } from "../src/platforms/scrapers.ts";
 import { removeLeftovers, safeUrl, vttText } from "../src/services/digest-text.ts";
@@ -184,6 +185,10 @@ type Net = {
   runStatus: string;
   message: string;
   youtube: { id: string; views: number }[];
+  /** Ответ Claude на проверку темы: null — сбой. */
+  topic?: (prompt: string, images: number) => { about: string; why: string }[] | null;
+  /** Субтитры TikTok и подпись-речь по ссылке. */
+  vtt: Record<string, string>;
   /** Поля сумм в ответе о запуске — сырым JSON, как их пишет Apify. */
   sums: string;
 };
@@ -198,10 +203,10 @@ const igRow = (keyword: string, shortcode: string, o: Record<string, unknown> = 
   likeCount: null, commentCount: 3, playCount: 70_000, videoDuration: 20.5, displayUrl: "https://scontent.cdninstagram.com/c.jpg", videoUrl: "https://scontent.cdninstagram.com/v.mp4", ownerUsername: "garage", ...o,
 });
 
-function setup(topics: Topic[], over: Partial<IdeasSettings> = {}) {
-  const t = makeCtx({ env: { APIFY_TOKEN: "секрет", OPENAI_API_KEY: "o", GOOGLE_REFRESH_TOKEN: "g", GOOGLE_CLIENT_ID: "i", GOOGLE_CLIENT_SECRET: "s" } });
+function setup(topics: Topic[], over: Partial<IdeasSettings> = {}, env: Record<string, string> = {}) {
+  const t = makeCtx({ env: { ...env, APIFY_TOKEN: "секрет", OPENAI_API_KEY: "o", GOOGLE_REFRESH_TOKEN: "g", GOOGLE_CLIENT_ID: "i", GOOGLE_CLIENT_SECRET: "s" } });
   t.db.prepare("INSERT INTO settings (key, value, updated_at, updated_by) VALUES ('ideas', ?, '', '')").run(JSON.stringify({ ...defaultSettings().ideas, topics, ...over }));
-  const net: Net = { tiktok: () => [], instagram: () => [], runStatus: "SUCCEEDED", message: "", youtube: [], sums: '"usageTotalUsd":0.03' };
+  const net: Net = { tiktok: () => [], instagram: () => [], runStatus: "SUCCEEDED", message: "", youtube: [], vtt: {}, sums: '"usageTotalUsd":0.03' };
   const calls: { url: URL; body: any }[] = [];
   const runs: { actor: string; input: any; query: URLSearchParams; rows: unknown[] }[] = [];
   /** Временные папки со звуком, которые есть на диске прямо во время расшифровки и после неё. */
@@ -234,7 +239,15 @@ function setup(topics: Topic[], over: Partial<IdeasSettings> = {}) {
     if (url.pathname === "/youtube/v3/videos") {
       return json({ items: net.youtube.map((v) => ({ id: v.id, snippet: { title: `шортс ${v.id}`, channelTitle: "канал", publishedAt: ago(2) }, statistics: { viewCount: String(v.views) }, contentDetails: { duration: "PT45S" } })) });
     }
-    if (url.host === "v16.tiktokcdn.com") return new Response(`WEBVTT\n\n00:00.000 --> 00:01.000\nсубтитры ${url.pathname.slice(1, 3)}`);
+    if (url.host === "api.anthropic.com") {
+      const c = body.messages[0].content;
+      const verdicts = net.topic!(typeof c === "string" ? c : c.at(-1).text, typeof c === "string" ? 0 : c.filter((x: any) => x.type === "image").length);
+      if (!verdicts) return json({ type: "error", error: { type: "invalid_request_error", message: "нет ответа" } }, 400);
+      return json({ id: "m", type: "message", role: "assistant", model: body.model, stop_reason: "end_turn", usage: { input_tokens: 1000, output_tokens: 100 },
+        content: [{ type: "text", text: JSON.stringify({ verdicts: verdicts.map((v, i) => ({ video: i + 1, ...v })) }) }] });
+    }
+    if (url.host === "p16.tiktokcdn.com") return new Response(Buffer.from([0xff, 0xd8, 0xff, 1]));
+    if (url.host === "v16.tiktokcdn.com") return new Response(`WEBVTT\n\n00:00.000 --> 00:01.000\n${net.vtt[url.pathname] ?? `субтитры ${url.pathname.slice(1, 3)}`}`);
     if (url.host === "scontent.cdninstagram.com") return new Response("видео", { headers: { "content-type": "video/mp4" } });
     if (url.pathname === "/v1/audio/transcriptions") {
       expect(temp()).toHaveLength(1); // звук на диске только во время расшифровки
@@ -492,5 +505,112 @@ describe("«Собрать сейчас» в панели", () => {
     await admin.post("/api/digests");
     await runNextDigest(t.ctx); // токена Apify и YouTube нет — не собрано
     expect(t.telegram.lastTo(ADMIN_TG)!.text).toMatch(/Подборка идей не собрана[\s\S]*не задан токен[\s\S]*\/settings\/ideas/);
+  });
+});
+
+// ---------- проверка темы: ролики выпуска 29.12.2026
+
+describe("проверка темы", () => {
+  beforeEach(() => void removeLeftovers());
+  const FERRIS = "POV: THE FERRIS WHEEL LOCKED US IN";
+  const MALAY = "Alhamdulillah kereta dah jumpe";
+  const CARTOON = "Хочешь такой мультик про себя или свой бизнес?";
+  const EYES = "Глаза Закрыли?";
+  const SPEECH: Record<string, string> = {
+    [FERRIS]: "we are stuck in the cabin", [MALAY]: "polis jumpa kereta saya", [CARTOON]: "почему болт стоит пять тысяч, спорит клиент с мастером", [EYES]: "смотри, какая жижа из мотора",
+  };
+  const row = (id: string, title: string, views: number) => ttRow("чип тюнинг", id, { title, views, subtitleInformation: [{ caption_format: "webvtt", language_code: "rus", url: `https://v16.tiktokcdn.com/${id}.vtt` }] });
+  /** Блоки «Ролик N…» запроса. */
+  const blocks = (p: string) => p.split(/\n\n/).filter((b) => /^Ролик \d+\./.test(b));
+  // Настоящий ИИ здесь не спрашиваем: заглушка решает по тому же, что дают ему, — сначала подпись, потом речь.
+  const judge = (p: string) =>
+    blocks(p).map((b) => {
+      const late = b.includes("Речь:");
+      if (b.includes("FERRIS")) return { about: "no", why: "Кабина колеса — обозрения." };
+      if (/polis|горы/.test(b)) return { about: "no", why: "Нашли угнанную машину." };
+      return late && /болт|мотора|ремонт/.test(b) ? { about: "service", why: "Про сервис." } : { about: "unclear", why: "Непонятно." };
+    });
+  const start = (over: Partial<IdeasSettings> = {}) => {
+    const x = setup([topic("a", "чип тюнинг")], { instagram: false, youtube: false, ...over }, { ANTHROPIC_API_KEY: "k" });
+    const list = [row("1", FERRIS, 900_000), row("2", MALAY, 800_000), row("3", CARTOON, 700_000), row("4", EYES, 600_000), row("5", "ремонт", 50_000)];
+    x.net.tiktok = () => list;
+    list.forEach((r: any) => (x.net.vtt[`/${r.id}.vtt`] = SPEECH[r.title] ?? "ремонт турбины"));
+    const asked: { prompt: string; images: number }[] = [];
+    x.net.topic = (prompt, images) => (asked.push({ prompt, images }), judge(prompt));
+    return { ...x, asked, list };
+  };
+  const ids = (x: ReturnType<typeof start>) => x.videos().map((v) => v.external_id);
+
+  it("колесо обозрения и найденная машина отсеяны, мультик и «Глаза Закрыли?» остались, на место отсеянного взят следующий", async () => {
+    const x = start({ perTopic: 3 });
+    const { d } = await x.collect();
+    expect(ids(x)).toEqual(["3", "4", "5"]);
+    expect(d.dropped.map((v) => [v.title, v.by, v.why, v.query])).toEqual([[FERRIS, "caption", "Кабина колеса, обозрения.", "чип тюнинг"], [MALAY, "content", "Нашли угнанную машину.", "чип тюнинг"]]);
+    expect(d.topicError).toBeNull();
+    // Подписи всех, потом речь и обложки выбранных, потом только замена: проверенных второй раз не спрашиваем.
+    expect(x.asked.map((a) => [blocks(a.prompt).length, a.images])).toEqual([[5, 0], [3, 3], [1, 1]]);
+    expect(x.asked[0]!.prompt).not.toContain("Речь:");
+    // Речь явно чужого ролика не скачиваем.
+    expect(x.calls.some((c) => c.url.pathname === "/1.vtt")).toBe(false);
+    expect(x.t.db.prepare("SELECT DISTINCT task, model FROM ai_usage").all()).toEqual([{ task: "ideas_topic", model: "claude-sonnet-5-6" }]);
+    // Обложка сохранена сразу; отсеянные в следующем выпуске не проверяются и не показываются.
+    expect(d.topics[0]!.videos.every((v) => v.cover)).toBe(true);
+    const n = x.asked.length;
+    await x.collect();
+    expect(x.asked).toHaveLength(n);
+    expect(ids(x)).toHaveLength(3);
+  });
+
+  it("подходящих мало — выпуск короче; добор замены ограничен", async () => {
+    const x = start({ perTopic: 1, maxPerDigest: 1 });
+    x.net.tiktok = () => Array.from({ length: 9 }, (_, i) => row(`m${i}`, `видео ${i}`, 900_000 - i));
+    x.net.topic = (prompt) => (x.asked.push({ prompt, images: 0 }), blocks(prompt).map(() => ({ about: prompt.includes("Речь:") ? "no" : "unclear", why: "" })));
+    const { d } = await x.collect();
+    expect(d.status).toBe("collected");
+    expect(ids(x)).toEqual([]);
+    expect(d.dropped).toHaveLength(3);
+    expect(x.asked).toHaveLength(4);
+  });
+
+  it("проверка не ответила — выпуск выходит полным, причина записана", async () => {
+    const x = start();
+    x.net.topic = () => null;
+    const { d } = await x.collect();
+    expect(d.status).toBe("collected");
+    expect(ids(x)).toEqual(["1", "2", "3"]);
+    expect(d.topicError).toContain("нет ответа");
+    expect(d.dropped).toEqual([]);
+  });
+
+  it("оборудование при прочих равных выше сервиса, но громкий сервис остаётся", async () => {
+    const pick = async (service: number) => {
+      const x = start({ maxPerDigest: 1 });
+      x.net.tiktok = () => [row("s", "ремонт шутка", service), row("e", "сканер в работе", 100_000)];
+      x.net.topic = (prompt) => blocks(prompt).map((b) => ({ about: b.includes("сканер в работе") ? "equipment" : "service", why: "" }));
+      await x.collect();
+      return ids(x);
+    };
+    expect(await pick(150_000)).toEqual(["e"]);
+    expect(await pick(250_000)).toEqual(["s"]);
+  });
+
+  it("битая обложка проверку не срывает: второй раз без картинок", async () => {
+    const x = start();
+    x.net.topic = (prompt, images) => (images ? null : judge(prompt));
+    const { d } = await x.collect();
+    expect(d.topicError).toBeNull();
+    expect(ids(x)).toEqual(["3", "4", "5"]);
+  });
+
+  it("выключено в Настройках — ИИ не спрашиваем", async () => {
+    const x = start({ autoOnly: false });
+    await x.collect();
+    expect(x.asked).toEqual([]);
+    expect(ids(x)).toEqual(["1", "2", "3"]);
+  });
+
+  it("ответ ИИ: чужие номера и слова не принимаются, пустой — ошибка", () => {
+    expect([...parseTopicVerdicts({ verdicts: [{ video: 1, about: "no", why: "а — б" }, { video: 9, about: "no", why: "" }, { video: 2, about: "yes", why: "" }] }, 2)]).toEqual([[1, { about: "no", why: "а, б" }]]);
+    expect(() => parseTopicVerdicts({ verdicts: [] }, 2)).toThrow("не ответил");
   });
 });
