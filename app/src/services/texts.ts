@@ -111,7 +111,7 @@ export async function runNextTextJob(ctx: Ctx): Promise<boolean> {
   ctx.db.prepare("UPDATE text_jobs SET started_at = ?, file_version = ? WHERE id = ?").run(iso(ctx.now()), job.file_version, job.id);
   let error: string | null = null;
   try {
-    await runJob(ctx, job);
+    error = await runJob(ctx, job);
   } catch (e) {
     // Пока задача шла, файл заменили: её ответ или ошибка — про прежний файл. Задача остаётся открытой и начнётся заново.
     const v = getVideo(ctx, job.video_id);
@@ -133,12 +133,19 @@ const assertSameFile = (ctx: Ctx, job: JobRow) => {
   if (fileReplaced(ctx, job)) throw new TextsError("Файл заменили, пока писались тексты");
 };
 
-async function runJob(ctx: Ctx, job: JobRow): Promise<void> {
+/** Публикация вышла (или выходит), пока ИИ писал: в карточке остаётся тот текст, с которым она ушла (тикет 52). */
+const lockedNote = (platforms: Platform[]) =>
+  `${platforms.map((p) => PLATFORM_NAMES[p]).join(", ")}: Публикация уже выходит или вышла, текст остался прежним`;
+
+/** Возвращает причину, если тексты части Площадок не сохранены: их Публикации уже выходят или вышли. */
+async function runJob(ctx: Ctx, job: JobRow): Promise<string | null> {
   const v = getVideo(ctx, job.video_id) as VideoTexts | undefined;
-  if (!v) return; // Видео удалили
+  if (!v) return null; // Видео удалили
   const chosen = platformsOf(v);
-  const targets = job.platform ? chosen.filter((p) => p === job.platform) : chosen;
-  if (targets.length === 0) throw new TextsError("У Видео не выбрано ни одной Площадки");
+  const wanted = job.platform ? chosen.filter((p) => p === job.platform) : chosen;
+  if (wanted.length === 0) throw new TextsError("У Видео не выбрано ни одной Площадки");
+  const targets = wanted.filter((p) => !textLocked(ctx, v.id, p));
+  if (targets.length === 0) throw new TextsError(lockedNote(wanted)); // не платим ИИ за тексты, которые некуда сохранить
   ctx.secrets.reload(); // ключ могли ввести в панели после запуска работника
   const models = getSection(ctx, "models");
   const tr = await ensureTranscript(ctx, v, models.transcribe);
@@ -160,16 +167,19 @@ async function runJob(ctx: Ctx, job: JobRow): Promise<void> {
   };
   const result = await writeTexts(ctx, models.texts, req);
   const now = iso(ctx.now());
-  // Проверка версии и запись — под одной блокировкой: замена файла (служба «веб») встанет либо до, либо после.
+  // Проверки и запись — под одной блокировкой: замена файла (служба «веб») и начало выхода встанут либо до, либо после.
   ctx.db.exec("BEGIN IMMEDIATE");
   let still: VideoRow | undefined;
+  let saved: Platform[] = [];
   try {
     still = getVideo(ctx, v.id);
     if (!still) {
       ctx.db.exec("COMMIT");
-      return;
+      return null;
     }
     assertSameFile(ctx, job);
+    saved = targets.filter((p) => !textLocked(ctx, v.id, p));
+    if (saved.length === 0) throw new TextsError(lockedNote(wanted));
     const put = ctx.db.prepare(
       `INSERT INTO video_texts (video_id, platform, language, title, body, signature, hashtags, model, edited_by, updated_at, file_version)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)
@@ -178,6 +188,7 @@ async function runJob(ctx: Ctx, job: JobRow): Promise<void> {
          file_version = excluded.file_version, accepted_version = NULL`,
     );
     for (const p of req.platforms) {
+      if (!saved.includes(p.platform)) continue;
       const parts = partsFromAi(p.platform, result.posts[p.platform]!, settings[p.platform]);
       put.run(v.id, p.platform, p.language, parts.title, parts.body, parts.signature, JSON.stringify(parts.hashtags), models.texts, now, job.file_version);
     }
@@ -201,9 +212,11 @@ async function runJob(ctx: Ctx, job: JobRow): Promise<void> {
   }
   const after = getVideo(ctx, v.id)!;
   if (still.status === "texts_pending" && after.status === "approved") schedulePublications(ctx, v.id); // без Одобрения — сразу в план выхода
-  const what = job.platform ? `${PLATFORM_NAMES[job.platform]}${job.rewrite ? " переписан" : ""}` : `${targets.length} ${targets.length === 1 ? "Площадка" : "Площадки"}`;
+  const what = job.platform ? `${PLATFORM_NAMES[job.platform]}${job.rewrite ? " переписан" : ""}` : `${saved.length} ${saved.length === 1 ? "Площадка" : "Площадки"}`;
   audit(ctx, SERVICE, "texts_written", `Видео №${v.id} «${after.title}»: тексты готовы (${what}, ${models.texts})`);
   if (still.status === "texts_pending") await textsReady(ctx, after);
+  const kept = wanted.filter((p) => !saved.includes(p));
+  return kept.length ? lockedNote(kept) : null;
 }
 
 /** Расшифровка текущей версии файла: берётся из базы или делается заново (звук — ffmpeg, текст — OpenAI). */

@@ -322,6 +322,91 @@ describe("версия файла у текстов (тикет 51)", () => {
     });
   });
 
+  describe("Публикация вышла, пока ИИ писал (тикет 52)", () => {
+    const planned = async () => {
+      const id = newVideo("timur", "ролик", { kind: "exact", at: "2026-12-21T12:00:00Z" });
+      await runTexts();
+      expect(getVideo(t.ctx, id)!.status).toBe("approved");
+      t.db.exec("UPDATE video_texts SET body = 'Прежний текст.'");
+      return id;
+    };
+    const goOut = async () => {
+      t.advance(3 * 3600_000 + 1000);
+      await publish();
+    };
+    const item = (v: any, p: Platform) => v.texts.items.find((i: any) => i.platform === p);
+
+    it("«Переписать ИИ»: в карточке остаётся вышедший текст и видна причина", async () => {
+      const id = await planned();
+      expect((await admin.post(`/api/videos/${id}/texts/telegram/rewrite`)).status).toBe(200);
+      during.write = goOut;
+      await runTexts();
+      expect(telegram.calls.map((c) => c.text)).toEqual(["Прежний текст."]);
+      const v = await card(id);
+      expect(item(v, "telegram")).toMatchObject({ body: "Прежний текст.", working: false, error: expect.stringMatching(/уже выходит или вышла/) });
+      expect(v.status).toBe("completed");
+    });
+
+    it("Публикация ещё выходит, когда ИИ ответил, — текст тоже прежний", async () => {
+      const id = await planned();
+      await admin.post(`/api/videos/${id}/texts/telegram/rewrite`);
+      telegram.publish = async () => {
+        await runTexts();
+        return { ok: true, externalId: "1", url: null };
+      };
+      await goOut();
+      expect(bodies(await card(id)).telegram).toBe("Прежний текст.");
+    });
+
+    it("вышла до начала задачи — ИИ не спрашивают", async () => {
+      const id = await planned();
+      await admin.post(`/api/videos/${id}/texts/telegram/rewrite`);
+      await goOut();
+      calls = [];
+      await runTexts();
+      expect(calls).toEqual([]);
+      expect(bodies(await card(id)).telegram).toBe("Прежний текст.");
+    });
+
+    it("смена языка: вышедшая Площадка с прежним текстом, остальные — с новым", async () => {
+      const id = await planned();
+      expect((await admin.post(`/api/videos/${id}/texts/language`, { language: "kz" })).status).toBe(200);
+      t.db.exec("UPDATE publications SET scheduled_at = '2026-12-22T12:00:00Z', next_attempt_at = '2026-12-22T12:00:00Z' WHERE platform = 'youtube'");
+      during.write = goOut;
+      await runTexts();
+      const v = await card(id);
+      expect(bodies(v)).toEqual({ youtube: "Пост про ролик.", telegram: "Прежний текст." });
+      expect(item(v, "telegram").language).toBe("ru");
+      expect(v.texts.rewriteError).toMatch(/Telegram.*уже выходит или вышла/);
+    });
+
+    it("Админ поправил вышедший пост — поздний ответ ИИ правку не затирает", async () => {
+      const id = await planned();
+      await admin.post(`/api/videos/${id}/texts/telegram/rewrite`);
+      during.write = async () => {
+        await goOut();
+        const pub = publicationsOf(t.ctx, id).find((p) => p.platform === "telegram")!;
+        expect((await admin.post(`/api/publications/${pub.id}/text`, { body: "Правка Админа.", signature: "", hashtags: "" })).status).toBe(200);
+      };
+      await runTexts();
+      expect(bodies(await card(id)).telegram).toBe("Правка Админа.");
+    });
+
+    it("попытка не удалась и ждёт повтора — новый текст сохраняется и выходит", async () => {
+      const id = await planned();
+      await admin.post(`/api/videos/${id}/texts/telegram/rewrite`);
+      const publishOk = telegram.publish.bind(telegram);
+      telegram.publish = async () => ({ ok: false, error: "нет связи" });
+      during.write = goOut;
+      await runTexts();
+      telegram.publish = publishOk;
+      t.advance(11 * 60_000);
+      await publish();
+      expect(telegram.calls.map((c) => c.text)).toEqual(["Пост про ролик."]);
+      expect(bodies(await card(id)).telegram).toBe("Пост про ролик.");
+    });
+  });
+
   it("миграция 18: у старых текстов версии нет", () => {
     const db = openDb(":memory:");
     migrate(db, migrations.filter((m) => m.id < 18));
