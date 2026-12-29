@@ -2,6 +2,7 @@
 // Чистые функции: строки базы собирает services/digest-scenarios.ts.
 import { SOURCE_NAMES, type SourceId } from "./digest.ts";
 import { COMPANY, COMPANY_FACTS, SHOOTING, WHAT_WORKS, addDays, fmtDay, localDay, scenarioSchema } from "./notes.ts";
+import { EQUIPMENT_CHECK } from "./showroom.ts";
 import type { IdeasSettings } from "./settings.ts";
 import { TextsError, noDashes } from "./texts.ts";
 import type { Platform } from "./types.ts";
@@ -164,7 +165,7 @@ export function digestPrompt(r: DigestRequest): string {
     [
       "Перед ответом проверь каждый Сценарий:",
       "- снять можно в шоуруме в Алматы, с оборудованием из списка; в зацепке и кадрах НЕТ подъёмника, ямы, ремонтной зоны, машины внутри или на стенде;",
-      "- стенд для форсунок в кадре только выключенный: без распыла и жидкости в колбах;",
+      `- ${EQUIPMENT_CHECK}`,
       "- наше оборудование или его польза видны в сюжете, но это не сухая реклама;",
       "- приём взят из ролика, а содержание наше; ничего не выдумано;",
       `- Сценариев ровно ${DIGEST_SCENARIOS}, и они отличаются друг от друга подачей.`,

@@ -1,6 +1,7 @@
 // Наши хиты (тикет 47): сколько Сценариев и по чему, пометка «порог не пройден», запрос к ИИ, строка в сводке Отчёта.
 // Чистые функции: строки базы собирают services/hits.ts и services/hit-scenarios.ts.
 import { COMPANY, COMPANY_FACTS, SHOOTING, WHAT_WORKS, plural, type Scenario } from "./notes.ts";
+import { EQUIPMENT_CHECK } from "./showroom.ts";
 import { MEDIAN_MIN, fmtRatio, type Review } from "./report.ts";
 import { PLATFORM_NAMES } from "./settings.ts";
 import { noDashes } from "./texts.ts";
@@ -106,7 +107,7 @@ export function hitPrompt(r: HitRequest): string {
     [
       "Перед ответом проверь каждый Сценарий:",
       "- снять можно в шоуруме в Алматы, с оборудованием из списка; в зацепке и кадрах НЕТ подъёмника, ямы, ремонтной зоны, машины внутри или на стенде;",
-      "- стенд для форсунок в кадре только выключенный: без распыла и жидкости в колбах;",
+      `- ${EQUIPMENT_CHECK}`,
       "- он сохраняет то, что сработало в исходном видео, но повод, прибор или ситуация новые;",
       "- ничего не выдумано, старых акций и цен нет;",
       `- Сценариев ровно ${r.count}, и они отличаются друг от друга.`,
